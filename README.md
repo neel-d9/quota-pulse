@@ -10,6 +10,8 @@ Pre-built APKs are published on the [Releases](../../releases) page.
 2. Optionally verify the file against the attached `SHA256SUMS.txt`.
 3. Install the APK on a device running Android 7.0 (API 24) or higher.
 
+On Android 13+, sideloaded APKs require unlocking **Restricted settings** before granting Usage Access: attempt to enable Usage Access once, then open **Settings → Apps → QuotaPulse → Allow restricted settings** (in the top-right `⋮` menu on Android 13–14, or near the bottom of App Info on Android 15+).
+
 ## What It Solves
 
 Most Indian mobile plans pair an unlimited 5G allowance with a hard daily 4G cap (for example, 2 GB/day). Standard Android data counters combine all cellular bytes into a single total, making them inaccurate whenever a phone switches between 5G and 4G.

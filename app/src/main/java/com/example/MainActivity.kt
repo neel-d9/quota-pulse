@@ -315,6 +315,9 @@ fun QuotaPulseApp(
                                         onOpenUsageAccessSettings = {
                                             safeLaunchIntent(viewModel.telemetryProvider.buildUsageAccessSettingsIntent())
                                         },
+                                        onOpenAppInfoSettings = {
+                                            safeLaunchIntent(viewModel.telemetryProvider.buildAppInfoSettingsIntent())
+                                        },
                                         onOpenDataSaverSettings = {
                                             safeLaunchIntent(viewModel.telemetryProvider.buildDataSaverSettingsIntent())
                                         }
@@ -350,6 +353,9 @@ fun QuotaPulseApp(
                                         onRefreshTelemetry = viewModel::refreshTelemetry,
                                         onOpenUsageAccessSettings = {
                                             safeLaunchIntent(viewModel.telemetryProvider.buildUsageAccessSettingsIntent())
+                                        },
+                                        onOpenAppInfoSettings = {
+                                            safeLaunchIntent(viewModel.telemetryProvider.buildAppInfoSettingsIntent())
                                         },
                                         onOpenDataSaverSettings = {
                                             safeLaunchIntent(viewModel.telemetryProvider.buildDataSaverSettingsIntent())

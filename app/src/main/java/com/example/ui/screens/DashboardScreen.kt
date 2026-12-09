@@ -97,6 +97,7 @@ fun DashboardScreen(
     onToggle5gUnmetered: () -> Unit,
     onDeleteBucket: (Long) -> Unit,
     onOpenUsageAccessSettings: () -> Unit,
+    onOpenAppInfoSettings: () -> Unit,
     onOpenDataSaverSettings: () -> Unit
 ) {
     val snapshot = state.currentSnapshot
@@ -537,6 +538,32 @@ fun DashboardScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("quick_action_data_saver")
+                            )
+                        }
+                    }
+
+                    if (!state.hasUsageAccessPermission) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Blocked as restricted? Allow restricted settings in App Info.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DimSlate,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "App Info",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = SoftIce,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onOpenAppInfoSettings)
+                                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                                    .testTag("dashboard_open_app_info_settings")
                             )
                         }
                     }

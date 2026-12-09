@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
@@ -59,6 +60,7 @@ fun InsightsScreen(
     onChangePerAppDays: (Int) -> Unit,
     onRefreshTelemetry: () -> Unit,
     onOpenUsageAccessSettings: () -> Unit,
+    onOpenAppInfoSettings: () -> Unit,
     onOpenDataSaverSettings: () -> Unit
 ) {
     val snapshot = state.currentSnapshot
@@ -197,6 +199,30 @@ fun InsightsScreen(
                         .fillMaxWidth()
                         .testTag("insights_grant_usage_access_button")
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Blocked as restricted? Allow restricted settings in App Info.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DimSlate,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = "App Info",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = SoftIce,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenAppInfoSettings)
+                            .padding(horizontal = 8.dp, vertical = 10.dp)
+                            .testTag("insights_open_app_info_settings")
+                    )
+                }
             } else {
                 SegmentedPillBar(
                     items = listOf(1 to "Today", 7 to "7d", 30 to "30d"),
