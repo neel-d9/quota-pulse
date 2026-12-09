@@ -72,9 +72,9 @@ app/src/main/java/com/example/
 
 Requirements: **JDK 21**, **Android SDK** (`compileSdk 36.1`, `minSdk 24`).
 
-1. Decode the local debug keystore once after cloning:
+1. Create a local `debug.keystore` once after cloning (if not already present):
    ```bash
-   base64 -d debug.keystore.base64 > debug.keystore
+   keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
    ```
 2. Build the debug APK:
    ```bash
@@ -103,3 +103,8 @@ By default, the workflow builds a debug-signed APK so releases work with no extr
 | `RELEASE_KEYSTORE_BASE64` | Base64-encoded `.jks` keystore (`base64 -w 0 my-upload-key.jks`) containing alias `upload` |
 | `STORE_PASSWORD` | Keystore password |
 | `KEY_PASSWORD` | Key password for alias `upload` |
+
+## License
+
+Released under the [MIT License](LICENSE). Carrier names and logos (Jio, Airtel, Vi, BSNL) are trademarks of their respective owners and are used solely for carrier identification.
+
