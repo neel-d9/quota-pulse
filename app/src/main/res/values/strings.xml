@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">QuotaPulse</string>
+    <string name="widget_description">Real-time OLED mobile data quota monitor with daily balance, rollover reserve, and quick top-up shortcut.</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_plans">Plans</string>
+    <string name="nav_insights">Insights</string>
+    <string name="nav_alerts">Alerts</string>
+    <string name="notification_channel_alerts_name">Data Quota Alerts</string>
+    <string name="notification_channel_alerts_desc">Warnings when daily data quota, burn-rate pace, or booster reserves cross thresholds.</string>
+    <string name="notification_channel_reminders_name">Plan &amp; Rollover Reminders</string>
+    <string name="notification_channel_reminders_desc">Reminders for expiring plans, standalone top-ups, and weekend rollover unlocks.</string>
+</resources>

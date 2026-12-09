@@ -1,0 +1,6 @@
+{
+  "name": "QuotaPulse",
+  "description": "Privacy-first Indian mobile data quota tracker with custom stacked plans, Jio/Airtel/Vi/BSNL presets, opt-in per-app telemetry, real-time OLED widget, and burn-rate alerts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
