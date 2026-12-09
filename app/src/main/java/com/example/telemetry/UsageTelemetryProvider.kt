@@ -37,7 +37,8 @@ data class TelemetryReading(
     val hasUsageAccessPermission: Boolean
 )
 
-class UsageTelemetryProvider(private val context: Context) {
+class UsageTelemetryProvider(context: Context) {
+    private val context: Context = context.applicationContext
 
     companion object {
         private val KEY_BASELINE_DATE = stringPreferencesKey("traffic_baseline_date")
@@ -224,16 +225,19 @@ class UsageTelemetryProvider(private val context: Context) {
                 start,
                 now
             )
-            val bucket = NetworkStats.Bucket()
-            while (stats.hasNextBucket()) {
-                stats.getNextBucket(bucket)
-                val uid = bucket.uid
-                val bytes = (bucket.rxBytes + bucket.txBytes).coerceAtLeast(0L)
-                if (bytes > 0L) {
-                    bytesByUid[uid] = (bytesByUid[uid] ?: 0L) + bytes
+            try {
+                val bucket = NetworkStats.Bucket()
+                while (stats.hasNextBucket()) {
+                    stats.getNextBucket(bucket)
+                    val uid = bucket.uid
+                    val bytes = (bucket.rxBytes + bucket.txBytes).coerceAtLeast(0L)
+                    if (bytes > 0L) {
+                        bytesByUid[uid] = (bytesByUid[uid] ?: 0L) + bytes
+                    }
                 }
+            } finally {
+                stats.close()
             }
-            stats.close()
         } catch (_: Exception) {
             return@withContext emptyList()
         }

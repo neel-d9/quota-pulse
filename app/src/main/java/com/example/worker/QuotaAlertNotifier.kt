@@ -15,7 +15,8 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 
-class QuotaAlertNotifier(private val context: Context) {
+class QuotaAlertNotifier(context: Context) {
+    private val context: Context = context.applicationContext
 
     companion object {
         const val CHANNEL_QUOTA_ALERTS = "quotapulse_data_alerts"

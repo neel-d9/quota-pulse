@@ -18,7 +18,9 @@ import com.example.telemetry.RadioGenerationTracker
 import com.example.telemetry.UsageTelemetryProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Calendar
 
 class QuotaWidgetProvider : AppWidgetProvider() {
@@ -28,10 +30,13 @@ class QuotaWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
+        val appCtx = context.applicationContext
         val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                updateWidgets(context, appWidgetManager, appWidgetIds)
+                withTimeoutOrNull(8_000L) {
+                    updateWidgets(appCtx, appWidgetManager, appWidgetIds)
+                }
             } finally {
                 pendingResult.finish()
             }
@@ -40,11 +45,14 @@ class QuotaWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_REFRESH_WIDGET) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, QuotaWidgetProvider::class.java))
+        if (intent.action == ACTION_REFRESH_WIDGET &&
+            (intent.component == null || intent.component?.packageName == context.packageName)
+        ) {
+            val appCtx = context.applicationContext
+            val manager = AppWidgetManager.getInstance(appCtx)
+            val ids = manager.getAppWidgetIds(ComponentName(appCtx, QuotaWidgetProvider::class.java))
             if (ids.isNotEmpty()) {
-                onUpdate(context, manager, ids)
+                onUpdate(appCtx, manager, ids)
             }
         }
     }

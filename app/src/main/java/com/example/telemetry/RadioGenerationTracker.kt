@@ -71,14 +71,19 @@ object RadioGenerationTracker {
     private val _radioState = MutableStateFlow(LiveRadioState())
     val radioState: StateFlow<LiveRadioState> = _radioState.asStateFlow()
 
+    private val lock = Any()
     private val executor = Executors.newSingleThreadExecutor()
     private var telephonyCallback: Any? = null
     @Suppress("DEPRECATION")
     private var legacyListener: PhoneStateListener? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile
     private var lastDisplayInfoGeneration: RadioGeneration = RadioGeneration.UNKNOWN
+    @Volatile
     private var lastActiveNrSignal: Boolean = false
+    @Volatile
     private var lastNrDbm: Int? = null
+    @Volatile
     private var isStarted = false
 
     fun hasReadPhoneStatePermission(context: Context): Boolean {
@@ -122,33 +127,37 @@ object RadioGenerationTracker {
 
         refreshTransportSnapshot(cm, tm, hasPerm)
 
-        if (isStarted) return
-        isStarted = true
+        synchronized(lock) {
+            if (!isStarted) {
+                isStarted = true
+                if (cm != null && networkCallback == null) {
+                    val netCb = object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            refreshTransportSnapshot(cm, tm, hasReadPhoneStatePermission(appCtx))
+                        }
 
-        if (cm != null) {
-            val netCb = object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    refreshTransportSnapshot(cm, tm, hasReadPhoneStatePermission(appCtx))
-                }
+                        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                            refreshTransportSnapshot(cm, tm, hasReadPhoneStatePermission(appCtx))
+                        }
 
-                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                    refreshTransportSnapshot(cm, tm, hasReadPhoneStatePermission(appCtx))
-                }
-
-                override fun onLost(network: Network) {
-                    refreshTransportSnapshot(cm, tm, hasReadPhoneStatePermission(appCtx))
+                        override fun onLost(network: Network) {
+                            refreshTransportSnapshot(cm, tm, hasReadPhoneStatePermission(appCtx))
+                        }
+                    }
+                    try {
+                        cm.registerDefaultNetworkCallback(netCb)
+                        networkCallback = netCb
+                    } catch (_: Exception) {
+                        // Ignore registration failure
+                    }
                 }
             }
-            try {
-                cm.registerDefaultNetworkCallback(netCb)
-                networkCallback = netCb
-            } catch (_: Exception) {
-                // Ignore registration failure
-            }
-        }
 
-        if (tm != null && hasPerm) {
-            registerTelephonyListener(cm, tm)
+            if (tm != null && hasPerm && telephonyCallback == null && legacyListener == null) {
+                registerTelephonyListenerLocked(appCtx, cm, tm)
+            } else if (tm != null && !hasPerm) {
+                unregisterTelephonyListenerLocked(tm)
+            }
         }
     }
 
@@ -159,14 +168,42 @@ object RadioGenerationTracker {
         val tm = appCtx.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
         val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         _radioState.value = _radioState.value.copy(hasPhoneStatePermission = hasPerm)
-        if (hasPerm && tm != null && telephonyCallback == null && legacyListener == null) {
-            registerTelephonyListener(cm, tm)
+        synchronized(lock) {
+            if (hasPerm && tm != null && telephonyCallback == null && legacyListener == null) {
+                registerTelephonyListenerLocked(appCtx, cm, tm)
+            } else if (!hasPerm && tm != null) {
+                unregisterTelephonyListenerLocked(tm)
+            }
         }
         refreshTransportSnapshot(cm, tm, hasPerm)
     }
 
+    private fun unregisterTelephonyListenerLocked(tm: TelephonyManager) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (telephonyCallback as? TelephonyCallback)?.let { cb ->
+                    tm.unregisterTelephonyCallback(cb)
+                }
+                telephonyCallback = null
+            } else {
+                @Suppress("DEPRECATION")
+                legacyListener?.let { listener ->
+                    tm.listen(listener, PhoneStateListener.LISTEN_NONE)
+                }
+                legacyListener = null
+            }
+        } catch (_: Exception) {
+            telephonyCallback = null
+            legacyListener = null
+        }
+        lastDisplayInfoGeneration = RadioGeneration.UNKNOWN
+        lastActiveNrSignal = false
+        lastNrDbm = null
+    }
+
     @SuppressLint("MissingPermission")
-    private fun registerTelephonyListener(
+    private fun registerTelephonyListenerLocked(
+        appCtx: Context,
         cm: ConnectivityManager?,
         tm: TelephonyManager
     ) {
@@ -178,12 +215,12 @@ object RadioGenerationTracker {
 
                     override fun onDisplayInfoChanged(telephonyDisplayInfo: TelephonyDisplayInfo) {
                         lastDisplayInfoGeneration = classifyDisplayInfo(telephonyDisplayInfo)
-                        refreshTransportSnapshot(cm, tm, true)
+                        refreshTransportSnapshot(cm, tm, hasReadPhoneStatePermission(appCtx))
                     }
 
                     override fun onSignalStrengthsChanged(signalStrength: SignalStrength) {
                         extractNrSignal(signalStrength)
-                        refreshTransportSnapshot(cm, tm, true)
+                        refreshTransportSnapshot(cm, tm, hasReadPhoneStatePermission(appCtx))
                     }
                 }
                 tm.registerTelephonyCallback(executor, cb)
@@ -194,14 +231,14 @@ object RadioGenerationTracker {
                     @Deprecated("Deprecated in Java")
                     override fun onDisplayInfoChanged(telephonyDisplayInfo: TelephonyDisplayInfo) {
                         lastDisplayInfoGeneration = classifyDisplayInfo(telephonyDisplayInfo)
-                        refreshTransportSnapshot(cm, tm, true)
+                        refreshTransportSnapshot(cm, tm, hasReadPhoneStatePermission(appCtx))
                     }
 
                     @Deprecated("Deprecated in Java")
                     override fun onSignalStrengthsChanged(signalStrength: SignalStrength?) {
                         if (signalStrength != null) {
                             extractNrSignal(signalStrength)
-                            refreshTransportSnapshot(cm, tm, true)
+                            refreshTransportSnapshot(cm, tm, hasReadPhoneStatePermission(appCtx))
                         }
                     }
                 }

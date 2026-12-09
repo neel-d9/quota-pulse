@@ -30,6 +30,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Calendar
 
 /**
@@ -41,12 +43,17 @@ import java.util.Calendar
 class RadioSplitMonitorService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val flushMutex = Mutex()
     private var monitorJob: Job? = null
     private var collectorJob: Job? = null
 
+    @Volatile
     private var lastMobileBytes: Long = -1L
+    @Volatile
     private var activeRadioState: LiveRadioState = LiveRadioState()
+    @Volatile
     private var lastWasUnlimited5g: Boolean = false
+    @Volatile
     private var lastFallbackNotifiedAtMs: Long = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -113,7 +120,7 @@ class RadioSplitMonitorService : Service() {
         notifier: QuotaAlertNotifier,
         attributedState: LiveRadioState,
         nextState: LiveRadioState
-    ) {
+    ) = flushMutex.withLock {
         val nowBytes = currentMobileBytes()
         val deltaBytes = if (lastMobileBytes >= 0L && nowBytes >= lastMobileBytes) {
             nowBytes - lastMobileBytes
@@ -122,7 +129,7 @@ class RadioSplitMonitorService : Service() {
         }
         lastMobileBytes = nowBytes
 
-        val activePlan = repo.getActivePlansOnce().firstOrNull() ?: return
+        val activePlan = repo.getActivePlansOnce().firstOrNull() ?: return@withLock
         val deltaMb = deltaBytes / (1024.0 * 1024.0)
         val mode = FiveGVerificationMode.fromString(activePlan.fiveGVerificationMode)
 
@@ -228,6 +235,8 @@ class RadioSplitMonitorService : Service() {
 
     override fun onDestroy() {
         RadioGenerationTracker.setLiveGuardRunning(false)
+        collectorJob?.cancel()
+        monitorJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -238,15 +247,15 @@ class RadioSplitMonitorService : Service() {
         private const val ACTION_STOP = "com.example.telemetry.ACTION_STOP_GUARD"
 
         fun start(context: Context) {
-            val intent = Intent(context, RadioSplitMonitorService::class.java)
-            ContextCompat.startForegroundService(context, intent)
+            val appCtx = context.applicationContext
+            val intent = Intent(appCtx, RadioSplitMonitorService::class.java)
+            ContextCompat.startForegroundService(appCtx, intent)
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, RadioSplitMonitorService::class.java).apply {
-                action = ACTION_STOP
-            }
-            context.startService(intent)
+            val appCtx = context.applicationContext
+            val intent = Intent(appCtx, RadioSplitMonitorService::class.java)
+            appCtx.stopService(intent)
         }
     }
 }
