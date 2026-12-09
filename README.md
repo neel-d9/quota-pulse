@@ -1,79 +1,78 @@
 # QuotaPulse
 
-**QuotaPulse** is a dark-first, strictly on-device Android mobile data tracker built for Indian prepaid and postpaid plans (**Jio, Airtel, Vi, BSNL**, plus fully custom plans). It separates **4G metered daily caps** from **unlimited 5G NR traffic**, tracks stacked rollovers, bonuses, and top-up boosters, and gives you a live OLED home screen widget — without ever connecting to the internet.
+QuotaPulse is an offline Android mobile data tracker built for Indian prepaid and postpaid mobile plans (Jio, Airtel, Vi, BSNL, and custom configurations). It separates metered 4G daily caps from unmetered 5G usage, accounts for stacked rollovers, bonuses, and data boosters, and stores all data strictly on-device.
+
+## Download
+
+Pre-built APKs are published on the [Releases](../../releases) page.
+
+1. Open [Releases](../../releases) and download the latest `QuotaPulse-v*.apk`.
+2. Optionally verify the file against the attached `SHA256SUMS.txt`.
+3. Install the APK on a device running Android 7.0 (API 24) or higher.
+
+## What It Solves
+
+Most Indian mobile plans pair an unlimited 5G allowance with a hard daily 4G cap (for example, 2 GB/day). Standard Android data counters combine all cellular bytes into a single total, making them inaccurate whenever a phone switches between 5G and 4G.
+
+QuotaPulse addresses this directly:
+
+- **4G / 5G NR Split**: Uses `TelephonyDisplayInfo` together with `SignalStrength` (`CellSignalStrengthNr`) to verify an active 5G NR radio carrier rather than relying solely on the status-bar 5G icon. On NSA networks where the device falls back to an LTE anchor, traffic is counted against the 4G cap. Users can choose between *NR Signal* (default for Airtel/Vi), *5G SA Only* (default for Jio), or *OS Icon*.
+- **Stacked Quota Accounting**: Tracks depletion in carrier priority order: **Base 4G Quota → Unlocked Rollover → Bonus Data → Earliest-Expiring Top-Up Booster**.
+- **Carrier Presets & Custom Plans**: Includes presets and data boosters for Jio, Airtel, Vi, and BSNL, plus a custom plan builder supporting daily resets, lump-sum packs, monthly billing cycles, weekend/cycle rollover rules, off-peak unmetered windows (e.g., 12 AM – 6 AM), and dual-SIM profiles.
+- **Pre-Install & Historical Handling**: Past cycle days imported from Android Usage Access are recorded in a unified total cellular bucket rather than being misattributed to 4G. On the day a plan is activated, prior cellular usage defaults to 0 GB on 4G (with an option to enter the exact 4G counter from MyJio, Airtel Thanks, or the Vi app), and 5G usage for the day is derived as `Total Today − 4G Today`.
+- **Widget & Alerts**: Includes a home screen widget for remaining 4G balance and active radio state, plus configurable local notifications for usage thresholds (50% / 80% / 90% / 100%), burn-rate projections, pack expiry, and 4G fallback events.
+
+## Privacy & Permissions
+
+QuotaPulse operates completely offline.
+
+- **No network access**: `android.permission.INTERNET` is not declared in the manifest. The app cannot send or receive data over the network.
+- **No cloud backup**: `android:allowBackup="false"` and explicit data extraction exclusions prevent Android Auto Backup or device transfer from copying the local database off the device.
+- **Optional permissions**:
+  - `PACKAGE_USAGE_STATS` — Optional; reads OS cellular byte totals, past-cycle daily history, and per-app mobile usage via `NetworkStatsManager`.
+  - `READ_PHONE_STATE` — Optional; enables live 4G LTE / 5G SA / 5G NSA radio detection and NR signal verification.
+  - `POST_NOTIFICATIONS` — Optional (Android 13+); required only for threshold and 4G fallback alerts.
 
 ---
 
-## For Users
+## Development
 
-### Download & Install (APK)
+### Stack
 
-1. Open the **[Releases](../../releases)** page of this repository.
-2. Download the latest `QuotaPulse-v*.apk` file from the release assets (optionally verify it against `SHA256SUMS.txt`).
-3. Tap the downloaded APK on your Android phone (Android 7.0 / API 24 or higher) and allow installation from your browser or file manager.
+- **Language & UI**: Kotlin, Jetpack Compose, Material 3, local bundled fonts (`Instrument Sans`, `DM Sans`).
+- **Storage**: Room (SQLite, schema v3) for plans, add-on buckets, daily ledgers, ISP presets, and alert configuration; Jetpack DataStore for `TrafficStats` fallback baselines.
+- **Telemetry & Background Work**: `NetworkStatsManager`, `TrafficStats`, `TelephonyCallback` (`DisplayInfoListener` + `SignalStrengthsListener`), opt-in `dataSync` foreground service (`RadioSplitMonitorService`), `WorkManager` (`QuotaMonitorWorker`), and `AppWidgetProvider` (`QuotaWidgetProvider`).
 
-### Key Features
-
-- **Real 4G vs 5G NR Split**: Most Indian plans give unlimited 5G while still enforcing a strict daily 4G cap (e.g., 2 GB/day). QuotaPulse verifies an active **5G NR cell signal** (`CellSignalStrengthNr` + `TelephonyDisplayInfo`) instead of blindly trusting the status-bar 5G icon, preventing false-5G drift on LTE anchors.
-- **Built-In Indian Carrier Catalog & Custom Plans**: Pre-loaded plans and data boosters for **Jio, Airtel, Vi, and BSNL** with authentic carrier logos, plus a Custom Plan Builder supporting daily resets, bulk/lump-sum packs, monthly billing cycles, weekend/monthly rollovers, off-peak free windows (e.g., Vi Binge All Night 12 AM – 6 AM), and dual-SIM switching.
-- **Stacked Quota Engine**: Automatically drains your active quotas in real carrier order: **Base 4G Cap → Unlocked Rollover → Bonus Data → Earliest-Expiring Top-Up Booster**.
-- **Smart Pre-Install & Historical Handling**:
-  - Past cycle days imported from Android Usage Access stay in a clean **unified cellular usage** bucket (never dumped into today's 4G cap).
-  - Pre-install cellular data on the day you activate a plan defaults to **0 GB 4G** so your daily cap isn't falsely depleted, with a one-tap **Set 4G** sync option to match your carrier app (MyJio, Airtel Thanks, Vi). Today's 5G usage is calculated cleanly as `Total Today − 4G Today`.
-- **OLED Home Screen Widget & Alerts**: Monitor remaining 4G quota, active 4G/5G radio state, and pace estimates right from your home screen, with optional alerts at 50% / 80% / 90% / 100%, fast-burn warnings, expiry reminders, and 4G fallback alerts.
-
-### Privacy & Permissions
-
-QuotaPulse is designed to be **zero-surveillance**:
-
-- **No Internet Permission**: The app does not declare `android.permission.INTERNET`. The Android OS physically prevents it from sending any data off your device.
-- **No Cloud Backups**: Android Auto Backup and cloud extraction are explicitly disabled (`allowBackup="false"`). Your plans and usage ledger stay strictly in private on-device storage.
-- **Opt-In Permissions Only**:
-  - *Usage Access (`PACKAGE_USAGE_STATS`)* — Optional; enables OS-accurate daily cellular totals, past-cycle history import, and per-app cellular breakdown.
-  - *Phone State (`READ_PHONE_STATE`)* — Optional; enables live 4G LTE vs 5G SA/NSA and active NR cell signal verification.
-  - *Notifications (`POST_NOTIFICATIONS`)* — Optional (Android 13+); enables quota threshold and 4G fallback alerts.
-
----
-
-## For Developers
-
-### Tech Stack
-
-- **Language & UI**: Kotlin, Jetpack Compose, Material 3, Edge-to-Edge OLED theme (`Instrument Sans` + `DM Sans` bundled locally in `res/font/`).
-- **Navigation & Motion**: Pre-composed `HorizontalPager` with GPU `graphicsLayer` depth scaling, 1:1 synced floating pill dock, and `BackHandler` return-to-Home support.
-- **Persistence**: Room (SQLite, schema v3) for plans, add-on buckets, daily usage ledgers, ISP presets, and alert config; Jetpack DataStore for fallback counter baselines.
-- **Background & Telemetry**: `NetworkStatsManager`, `TrafficStats`, `TelephonyCallback` (`DisplayInfoListener` + `SignalStrengthsListener`), opt-in `dataSync` Foreground Service (`RadioSplitMonitorService`), `WorkManager` (`QuotaMonitorWorker`), and `AppWidgetProvider` (`QuotaWidgetProvider`).
-
-### Project Structure
+### Repository Layout
 
 ```text
 app/src/main/java/com/example/
-├── MainActivity.kt                      # HorizontalPager shell, BackHandler, modal sheets
+├── MainActivity.kt                      # HorizontalPager navigation, BackHandler, modal sheets
 ├── data/
-│   ├── local/                           # Room entities, DAO, database, Indian ISP catalog seed
+│   ├── local/                           # Room entities, DAO, database, ISP catalog seed
 │   ├── model/                           # Carrier, QuotaCadence, RolloverMode, FiveGVerificationMode
-│   └── repository/QuotaRepository.kt    # Plan activation anchoring, backfill, calibration, deltas
+│   └── repository/QuotaRepository.kt    # Plan activation anchoring, backfill, calibration, delta writes
 ├── domain/
-│   ├── StackedQuotaCalculator.kt        # Pure deterministic quota drain & 4G/5G snapshot math
-│   └── DataFormatters.kt                # Compact MB/GB, currency, and reset-window formatters
+│   ├── StackedQuotaCalculator.kt        # Pure quota depletion & 4G/5G snapshot calculation
+│   └── DataFormatters.kt                # Data size, currency, and reset-window formatting
 ├── telemetry/
-│   ├── RadioGenerationTracker.kt        # Thread-safe dual-factor 5G SA/NSA & NR cell verifier
-│   ├── RadioSplitMonitorService.kt      # Opt-in foreground service for live byte-delta splitting
-│   └── UsageTelemetryProvider.kt        # NetworkStatsManager + TrafficStats fallback provider
+│   ├── RadioGenerationTracker.kt        # Synchronized 5G SA/NSA & NR cell signal tracker
+│   ├── RadioSplitMonitorService.kt      # Opt-in foreground service for live byte-delta attribution
+│   └── UsageTelemetryProvider.kt        # NetworkStatsManager + TrafficStats fallback
 ├── ui/
-│   ├── theme/                           # OLED Void palette, Instrument Sans + DM Sans typography
-│   ├── components/                      # Dial gauge, 7-day chart, CarrierLogo, dock, modal sheets
-│   ├── screens/                         # Dashboard, Plans Catalog, Insights, Guard/Alerts
-│   └── viewmodel/QuotaPulseViewModel.kt # Unidirectional StateFlow combining Room + live radio
-├── widget/QuotaWidgetProvider.kt        # OLED home screen widget with refresh & quick Top-Up
-└── worker/                              # WorkManager periodic checks & notification channels
+│   ├── theme/                           # Color palette and typography
+│   ├── components/                      # Dial gauge, 7-day chart, carrier logos, dock, sheets
+│   ├── screens/                         # Dashboard, Plans, Insights, Guard/Alerts
+│   └── viewmodel/QuotaPulseViewModel.kt # StateFlow combining Room and live radio state
+├── widget/QuotaWidgetProvider.kt        # Home screen widget provider
+└── worker/                              # WorkManager periodic checks and notification builder
 ```
 
-### Local Build & Testing
+### Building Locally
 
-**Prerequisites**: JDK 17, Android SDK (API 36 compileSdk / API 24 minSdk).
+Requirements: **JDK 21**, **Android SDK** (`compileSdk 36.1`, `minSdk 24`).
 
-1. Restore the local debug keystore (only needed once after a fresh clone):
+1. Decode the local debug keystore once after cloning:
    ```bash
    base64 -d debug.keystore.base64 > debug.keystore
    ```
@@ -81,29 +80,26 @@ app/src/main/java/com/example/
    ```bash
    ./gradlew :app:assembleDebug
    ```
-3. Run the pure JVM domain & radio unit tests:
+3. Run unit tests:
    ```bash
    ./gradlew :app:testDebugUnitTest --tests com.example.ExampleUnitTest
    ```
 
-### Publishing APK Releases via GitHub Actions
+### Releases (GitHub Actions)
 
-This repository includes `.github/workflows/release-apk.yml`, which automatically runs unit tests, compiles the APK, computes `SHA256SUMS.txt`, and publishes a GitHub Release with downloadable assets.
+`.github/workflows/release-apk.yml` runs unit tests, builds an installable APK with a `SHA256SUMS.txt` file, and publishes a GitHub Release.
 
-- **Option A — Tag Push**:
+- **Tag push**:
   ```bash
   git tag v1.0.0
   git push origin v1.0.0
   ```
-- **Option B — One-Click in GitHub UI**:
-  Go to **Actions → Release Android APK → Run workflow**, enter a version tag (e.g., `v1.0.0`), and click **Run workflow**.
+- **Manual dispatch**: Run **Actions → Release Android APK → Run workflow** and provide a tag name.
 
-#### Optional Production Release Signing
+By default, the workflow builds a debug-signed APK so releases work with no extra setup. To build a release-signed APK, configure these repository secrets under **Settings → Secrets and variables → Actions**:
 
-Out of the box, the workflow builds a ready-to-install signed APK with zero extra configuration. To sign releases with your own upload keystore, add these three secrets under **Settings → Secrets and variables → Actions**:
-
-| Secret Name | Description |
+| Secret | Value |
 |---|---|
-| `RELEASE_KEYSTORE_BASE64` | Base64-encoded `.jks` keystore (`base64 -w 0 my-upload-key.jks`) with alias `upload` |
+| `RELEASE_KEYSTORE_BASE64` | Base64-encoded `.jks` keystore (`base64 -w 0 my-upload-key.jks`) containing alias `upload` |
 | `STORE_PASSWORD` | Keystore password |
 | `KEY_PASSWORD` | Key password for alias `upload` |
