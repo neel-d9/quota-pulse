@@ -5,8 +5,10 @@ import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -16,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Dashboard
@@ -40,9 +44,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -50,11 +56,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
 import com.example.data.local.IspPresetEntity
 import com.example.data.model.BucketType
 import com.example.ui.components.ActivatePresetSheet
@@ -74,6 +75,8 @@ import com.example.ui.theme.QuotaPulseTheme
 import com.example.ui.theme.SlateElevated
 import com.example.ui.theme.SoftIce
 import com.example.ui.viewmodel.QuotaPulseViewModel
+import kotlinx.coroutines.launch
+import kotlin.math.absoluteValue
 
 class MainActivity : ComponentActivity() {
 
@@ -120,41 +123,16 @@ fun QuotaPulseApp(
     viewModel: QuotaPulseViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val navController = rememberNavController()
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route ?: MainActivity.ROUTE_DASHBOARD
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
 
     var showTopUpSheet by remember { mutableStateOf(false) }
     var showCalibrateSheet by remember { mutableStateOf(false) }
     var showCustomBuilderSheet by remember { mutableStateOf(false) }
     var customBuilderSeedPreset by remember { mutableStateOf<IspPresetEntity?>(null) }
     var presetPendingActivation by remember { mutableStateOf<IspPresetEntity?>(null) }
-
-    LaunchedEffect(initialOpenTopUp, state.currentSnapshot) {
-        if (initialOpenTopUp && state.currentSnapshot != null) {
-            showTopUpSheet = true
-            onConsumeOpenTopUp()
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.snackbarEvents.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
-        }
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshTelemetry()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     val destinations = remember {
         listOf(
@@ -185,12 +163,50 @@ fun QuotaPulseApp(
         )
     }
 
-    fun navigateToTab(route: String) {
-        navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
+    val pagerState = rememberPagerState(
+        initialPage = 0,
+        pageCount = { destinations.size }
+    )
+
+    fun animateToPage(index: Int) {
+        val safeIdx = index.coerceIn(0, destinations.lastIndex)
+        coroutineScope.launch {
+            pagerState.animateScrollToPage(
+                page = safeIdx,
+                animationSpec = spring(
+                    dampingRatio = 0.88f,
+                    stiffness = 380f
+                )
+            )
         }
+    }
+
+    // Pressing Android Back from Plans, Insights, or Guard smoothly glides back to Home
+    BackHandler(enabled = pagerState.currentPage != 0) {
+        animateToPage(0)
+    }
+
+    LaunchedEffect(initialOpenTopUp, state.currentSnapshot) {
+        if (initialOpenTopUp && state.currentSnapshot != null) {
+            showTopUpSheet = true
+            onConsumeOpenTopUp()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.snackbarEvents.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshTelemetry()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun safeLaunchIntent(intent: Intent) {
@@ -227,11 +243,11 @@ fun QuotaPulseApp(
                 ) {
                     if (useNavRail) {
                         NavigationRail(containerColor = ObsidianSurface) {
-                            destinations.forEach { dest ->
-                                val selected = currentRoute == dest.route
+                            destinations.forEachIndexed { index, dest ->
+                                val selected = pagerState.currentPage == index
                                 NavigationRailItem(
                                     selected = selected,
-                                    onClick = { navigateToTab(dest.route) },
+                                    onClick = { animateToPage(index) },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
@@ -255,96 +271,105 @@ fun QuotaPulseApp(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.TopCenter
                     ) {
-                        NavHost(
-                            navController = navController,
-                            startDestination = MainActivity.ROUTE_DASHBOARD,
+                        HorizontalPager(
+                            state = pagerState,
+                            beyondViewportPageCount = 3,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .widthIn(max = 720.dp)
-                        ) {
-                            composable(MainActivity.ROUTE_DASHBOARD) {
-                                DashboardScreen(
-                                    state = state,
-                                    onSelectSimSlot = viewModel::selectSimSlot,
-                                    onRefreshTelemetry = viewModel::refreshTelemetry,
-                                    onPhoneStatePermissionResult = viewModel::onPhoneStatePermissionUpdated,
-                                    onToggleLiveRadioGuard = viewModel::setLiveRadioGuardEnabled,
-                                    onOpenLogTopUp = { showTopUpSheet = true },
-                                    onOpenCalibrate = { showCalibrateSheet = true },
-                                    onOpenCustomBuilder = {
-                                        customBuilderSeedPreset = null
-                                        showCustomBuilderSheet = true
-                                    },
-                                    onNavigateToCatalog = { navigateToTab(MainActivity.ROUTE_PLANS) },
-                                    onQuickActivatePreset = { preset ->
-                                        presetPendingActivation = preset
-                                    },
-                                    onToggle5gUnmetered = viewModel::toggle5gUnmetered,
-                                    onDeleteBucket = viewModel::deleteBucket,
-                                    onOpenUsageAccessSettings = {
-                                        safeLaunchIntent(viewModel.telemetryProvider.buildUsageAccessSettingsIntent())
-                                    },
-                                    onOpenDataSaverSettings = {
-                                        safeLaunchIntent(viewModel.telemetryProvider.buildDataSaverSettingsIntent())
-                                    }
-                                )
-                            }
+                        ) { page ->
+                            val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                                .absoluteValue
+                                .coerceIn(0f, 1f)
+                            val pageScale = 0.96f + (1f - pageOffset) * 0.04f
+                            val pageAlpha = 0.55f + (1f - pageOffset) * 0.45f
 
-                            composable(MainActivity.ROUTE_PLANS) {
-                                PlansCatalogScreen(
-                                    presets = state.presets,
-                                    hasActivePlan = state.currentSnapshot != null,
-                                    onOpenCustomBuilder = { seed ->
-                                        customBuilderSeedPreset = seed
-                                        showCustomBuilderSheet = true
-                                    },
-                                    onSelectPresetToActivate = { preset ->
-                                        presetPendingActivation = preset
-                                    },
-                                    onAddBoosterDirectly = { booster ->
-                                        viewModel.addTopUpOrBonus(
-                                            title = booster.name,
-                                            bucketType = BucketType.TOPUP_BOOSTER,
-                                            amountMb = booster.quotaMb,
-                                            priceInr = booster.priceInr,
-                                            validityDays = booster.validityDays,
-                                            inheritsBaseValidity = booster.validityDays >= 28
-                                        )
-                                        navigateToTab(MainActivity.ROUTE_DASHBOARD)
-                                    },
-                                    onDeleteCustomPreset = viewModel::deleteCustomPreset
-                                )
-                            }
-
-                            composable(MainActivity.ROUTE_INSIGHTS) {
-                                InsightsScreen(
-                                    state = state,
-                                    onChangePerAppDays = viewModel::setPerAppDaysFilter,
-                                    onRefreshTelemetry = viewModel::refreshTelemetry,
-                                    onToggleBackfilledDay = viewModel::toggleBackfilledDayAsFiveG,
-                                    onOpenUsageAccessSettings = {
-                                        safeLaunchIntent(viewModel.telemetryProvider.buildUsageAccessSettingsIntent())
-                                    },
-                                    onOpenDataSaverSettings = {
-                                        safeLaunchIntent(viewModel.telemetryProvider.buildDataSaverSettingsIntent())
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = pageScale
+                                        scaleY = pageScale
+                                        alpha = pageAlpha
                                     }
-                                )
-                            }
+                            ) {
+                                when (page) {
+                                    0 -> DashboardScreen(
+                                        state = state,
+                                        onSelectSimSlot = viewModel::selectSimSlot,
+                                        onRefreshTelemetry = viewModel::refreshTelemetry,
+                                        onPhoneStatePermissionResult = viewModel::onPhoneStatePermissionUpdated,
+                                        onToggleLiveRadioGuard = viewModel::setLiveRadioGuardEnabled,
+                                        onOpenLogTopUp = { showTopUpSheet = true },
+                                        onOpenCalibrate = { showCalibrateSheet = true },
+                                        onOpenCustomBuilder = {
+                                            customBuilderSeedPreset = null
+                                            showCustomBuilderSheet = true
+                                        },
+                                        onNavigateToCatalog = { animateToPage(1) },
+                                        onQuickActivatePreset = { preset ->
+                                            presetPendingActivation = preset
+                                        },
+                                        onToggle5gUnmetered = viewModel::toggle5gUnmetered,
+                                        onDeleteBucket = viewModel::deleteBucket,
+                                        onOpenUsageAccessSettings = {
+                                            safeLaunchIntent(viewModel.telemetryProvider.buildUsageAccessSettingsIntent())
+                                        },
+                                        onOpenDataSaverSettings = {
+                                            safeLaunchIntent(viewModel.telemetryProvider.buildDataSaverSettingsIntent())
+                                        }
+                                    )
 
-                            composable(MainActivity.ROUTE_ALERTS) {
-                                AlertsScreen(
-                                    config = state.alertConfig,
-                                    activePlan = state.currentSnapshot?.plan,
-                                    liveRadioState = state.liveRadioState,
-                                    onPhoneStatePermissionResult = viewModel::onPhoneStatePermissionUpdated,
-                                    onToggleLiveRadioGuard = viewModel::setLiveRadioGuardEnabled,
-                                    onUpdatePlan5gSettings = viewModel::updatePlan5gSettings,
-                                    onUpdateConfig = viewModel::updateAlertConfig,
-                                    onSendTestAlert = viewModel::sendTestAlertNotification,
-                                    onOpenDataSaverSettings = {
-                                        safeLaunchIntent(viewModel.telemetryProvider.buildDataSaverSettingsIntent())
-                                    }
-                                )
+                                    1 -> PlansCatalogScreen(
+                                        presets = state.presets,
+                                        hasActivePlan = state.currentSnapshot != null,
+                                        onOpenCustomBuilder = { seed ->
+                                            customBuilderSeedPreset = seed
+                                            showCustomBuilderSheet = true
+                                        },
+                                        onSelectPresetToActivate = { preset ->
+                                            presetPendingActivation = preset
+                                        },
+                                        onAddBoosterDirectly = { booster ->
+                                            viewModel.addTopUpOrBonus(
+                                                title = booster.name,
+                                                bucketType = BucketType.TOPUP_BOOSTER,
+                                                amountMb = booster.quotaMb,
+                                                priceInr = booster.priceInr,
+                                                validityDays = booster.validityDays,
+                                                inheritsBaseValidity = booster.validityDays >= 28
+                                            )
+                                            animateToPage(0)
+                                        },
+                                        onDeleteCustomPreset = viewModel::deleteCustomPreset
+                                    )
+
+                                    2 -> InsightsScreen(
+                                        state = state,
+                                        onChangePerAppDays = viewModel::setPerAppDaysFilter,
+                                        onRefreshTelemetry = viewModel::refreshTelemetry,
+                                        onOpenUsageAccessSettings = {
+                                            safeLaunchIntent(viewModel.telemetryProvider.buildUsageAccessSettingsIntent())
+                                        },
+                                        onOpenDataSaverSettings = {
+                                            safeLaunchIntent(viewModel.telemetryProvider.buildDataSaverSettingsIntent())
+                                        }
+                                    )
+
+                                    3 -> AlertsScreen(
+                                        config = state.alertConfig,
+                                        activePlan = state.currentSnapshot?.plan,
+                                        liveRadioState = state.liveRadioState,
+                                        onPhoneStatePermissionResult = viewModel::onPhoneStatePermissionUpdated,
+                                        onToggleLiveRadioGuard = viewModel::setLiveRadioGuardEnabled,
+                                        onUpdatePlan5gSettings = viewModel::updatePlan5gSettings,
+                                        onUpdateConfig = viewModel::updateAlertConfig,
+                                        onSendTestAlert = viewModel::sendTestAlertNotification,
+                                        onOpenDataSaverSettings = {
+                                            safeLaunchIntent(viewModel.telemetryProvider.buildDataSaverSettingsIntent())
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -353,8 +378,9 @@ fun QuotaPulseApp(
                 if (!useNavRail) {
                     FloatingNavDock(
                         items = destinations,
-                        currentRoute = currentRoute,
-                        onSelectRoute = ::navigateToTab,
+                        selectedIndex = pagerState.currentPage,
+                        pageProgress = pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                        onSelectIndex = ::animateToPage,
                         modifier = Modifier.align(Alignment.BottomCenter)
                     )
                 }
@@ -378,6 +404,7 @@ fun QuotaPulseApp(
             snapshot = currentSnapshot,
             onDismiss = { showCalibrateSheet = false },
             onCalibrateRemainingMb = viewModel::calibrateRemainingBalanceMb,
+            onCalibrateFourGUsedMb = viewModel::calibrateFourGUsedTodayMb,
             onLogManualDeltaMb = viewModel::logManualUsageMb,
             onUpdateRolloverMb = viewModel::updateRolloverPoolMb
         )
@@ -412,7 +439,7 @@ fun QuotaPulseApp(
                     saveAsPreset = saveAsPreset,
                     daysElapsedAlready = daysElapsed
                 )
-                navigateToTab(MainActivity.ROUTE_DASHBOARD)
+                animateToPage(0)
             }
         )
     }
@@ -435,7 +462,7 @@ fun QuotaPulseApp(
                     startingRolloverMb = rolloverMb,
                     startingUsedTodayMb = usedTodayMb
                 )
-                navigateToTab(MainActivity.ROUTE_DASHBOARD)
+                animateToPage(0)
             }
         )
     }

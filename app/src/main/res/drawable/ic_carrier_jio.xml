@@ -1,0 +1,39 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Signature Jio Cobalt Blue Circular Plate -->
+    <path
+        android:fillColor="#0F3CC9"
+        android:pathData="M24,2 A22,22 0 1,1 23.99,2 Z" />
+
+    <!-- Geometric 'J' hook -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M16.5,16 L16.5,27.2 C16.5,30.2 14.5,31.8 11.8,31.8 C10.4,31.8 9.4,31.2 8.8,30.4" />
+
+    <!-- Geometric 'i' dot -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M22.2,14.2 A2,2 0 1,1 22.19,14.2 Z" />
+
+    <!-- Geometric 'i' stem -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M22.2,21.2 L22.2,31.2" />
+
+    <!-- Geometric 'o' circle -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2"
+        android:pathData="M32.4,21.2 A5,5 0 1,1 32.39,21.2 Z" />
+</vector>

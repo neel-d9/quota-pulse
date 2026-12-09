@@ -1,17 +1,21 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +23,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -28,10 +33,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,23 +59,27 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.model.Carrier
 import com.example.domain.DailyUsagePoint
 import com.example.domain.DataFormatters
 import com.example.domain.QuotaHealth
 import com.example.domain.QuotaSnapshot
 import com.example.ui.theme.DimSlate
+import com.example.ui.theme.DmSansFamily
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldNeon
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HairlineSubtle
-import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.InstrumentSansFamily
 import com.example.ui.theme.MutedSteel
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.OledBlack
@@ -88,7 +97,7 @@ import kotlin.math.max
 import kotlin.math.sin
 
 /**
- * Razor-thin 0.5dp Linear/Raycast structural hairline.
+ * Razor-thin 0.5dp Swiss structural hairline.
  */
 @Composable
 fun PrecisionHairline(modifier: Modifier = Modifier) {
@@ -100,22 +109,122 @@ fun PrecisionHairline(modifier: Modifier = Modifier) {
 }
 
 /**
- * Lightweight recessed surface reserved strictly for compact interactive chips/pickers in sheets.
+ * Authentic carrier brand logo rendered from crisp vector drawables (Jio, Airtel, Vi, BSNL, Custom).
+ */
+@Composable
+fun CarrierLogo(
+    carrier: Carrier,
+    modifier: Modifier = Modifier,
+    size: Dp = 28.dp
+) {
+    val logoRes = when (carrier) {
+        Carrier.JIO -> R.drawable.ic_carrier_jio
+        Carrier.AIRTEL -> R.drawable.ic_carrier_airtel
+        Carrier.VI -> R.drawable.ic_carrier_vi
+        Carrier.BSNL -> R.drawable.ic_carrier_bsnl
+        Carrier.CUSTOM -> R.drawable.ic_carrier_custom
+    }
+    Image(
+        painter = painterResource(id = logoRes),
+        contentDescription = "${carrier.displayName} logo",
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(size)
+    )
+}
+
+/**
+ * Clean typographic radio status pill (zero pulsing dots).
+ */
+@Composable
+fun RadioStatusChip(
+    label: String,
+    isFiveG: Boolean,
+    isGuardActive: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (onClick != null && pressed) 0.95f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "radio_chip_scale"
+    )
+    val textColor by animateColorAsState(
+        targetValue = when {
+            isFiveG -> EmeraldNeon
+            isGuardActive -> SoftIce
+            else -> MutedSteel
+        },
+        animationSpec = tween(220),
+        label = "radio_text_color"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isFiveG -> EmeraldNeon.copy(alpha = 0.35f)
+            isGuardActive -> HairlineBorder
+            else -> HairlineSubtle
+        },
+        animationSpec = tween(220),
+        label = "radio_border_color"
+    )
+
+    Box(
+        modifier = modifier
+            .scale(scale)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isGuardActive || isFiveG) SlateCard else Color.Transparent)
+            .border(0.75.dp, borderColor, RoundedCornerShape(8.dp))
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick
+                    )
+                } else Modifier
+            )
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        AnimatedContent(
+            targetState = label,
+            transitionSpec = {
+                (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 3 }) togetherWith
+                    (fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 3 })
+            },
+            label = "radio_status_label"
+        ) { targetLabel ->
+            Text(
+                text = targetLabel,
+                fontFamily = InstrumentSansFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                letterSpacing = 0.1.sp,
+                color = textColor,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * Lightweight recessed chip surface reserved strictly for quick-pickers in modal sheets.
  */
 @Composable
 fun BentoSurface(
     modifier: Modifier = Modifier,
     containerColor: Color = SlateCard,
     spotlightColor: Color? = null,
-    cornerRadius: Dp = 14.dp,
-    contentPadding: Dp = 14.dp,
+    cornerRadius: Dp = 12.dp,
+    contentPadding: Dp = 12.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (onClick != null && pressed) 0.985f else 1f,
+        targetValue = if (onClick != null && pressed) 0.97f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "surface_scale"
     )
@@ -145,70 +254,9 @@ fun BentoSurface(
     }
 }
 
-@Composable
-fun LiveRadioBeacon(
-    color: Color,
-    isPulsing: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val transition = rememberInfiniteTransition(label = "radio_pulse")
-    val pulseProgress by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulse_ring"
-    )
-
-    Box(
-        modifier = modifier.size(14.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        if (isPulsing) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val radius = (size.minDimension / 2f) * (0.35f + 0.65f * pulseProgress)
-                drawCircle(
-                    color = color.copy(alpha = (1f - pulseProgress) * 0.45f),
-                    radius = radius
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(color)
-        )
-    }
-}
-
-@Composable
-fun CarrierDotTag(
-    carrier: Carrier,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(carrier.accentColor)
-        )
-        Text(
-            text = carrier.shortBadge,
-            style = MaterialTheme.typography.titleMedium,
-            color = SoftIce,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
+/**
+ * Physics-driven sliding segmented control: active thumb glides smoothly via spring animation.
+ */
 @Composable
 fun <T> SegmentedPillBar(
     items: List<Pair<T, String>>,
@@ -216,40 +264,69 @@ fun <T> SegmentedPillBar(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    if (items.isEmpty()) return
+    val selectedIndex = items.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+
+    BoxWithConstraints(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(RecessedTrack)
             .border(0.75.dp, HairlineBorder, RoundedCornerShape(10.dp))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
+            .padding(3.dp)
     ) {
-        items.forEach { (value, label) ->
-            val isSelected = value == selected
-            val bgColor by animateColorAsState(
-                targetValue = if (isSelected) SlateElevated else Color.Transparent,
-                label = "seg_bg"
-            )
-            val txtColor by animateColorAsState(
-                targetValue = if (isSelected) SoftIce else MutedSteel,
-                label = "seg_txt"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(bgColor)
-                    .clickable { onSelect(value) },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = txtColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        val slotWidth = maxWidth / items.size
+        val indicatorOffset by animateDpAsState(
+            targetValue = slotWidth * selectedIndex,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium
+            ),
+            label = "segment_slide"
+        )
+
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .width(slotWidth)
+                .height(34.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(SlateElevated)
+                .border(
+                    0.5.dp,
+                    Brush.verticalGradient(listOf(SpecularTop, SpecularBottom)),
+                    RoundedCornerShape(7.dp)
                 )
+        )
+
+        Row(modifier = Modifier.fillMaxWidth()) {
+            items.forEach { (value, label) ->
+                val isSelected = value == selected
+                val txtColor by animateColorAsState(
+                    targetValue = if (isSelected) SoftIce else MutedSteel,
+                    animationSpec = tween(180),
+                    label = "seg_txt"
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelect(value) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        fontFamily = DmSansFamily,
+                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                        fontSize = 12.5.sp,
+                        color = txtColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -266,7 +343,7 @@ fun CrispPrimaryButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.98f else 1f,
+        targetValue = if (pressed && enabled) 0.97f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "btn_scale"
     )
@@ -296,8 +373,9 @@ fun CrispPrimaryButton(
             }
             Text(
                 text = text,
-                style = MaterialTheme.typography.titleMedium,
+                fontFamily = InstrumentSansFamily,
                 fontWeight = FontWeight.SemiBold,
+                fontSize = 14.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -316,7 +394,7 @@ fun CrispGhostButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.98f else 1f,
+        targetValue = if (pressed) 0.97f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "ghost_scale"
     )
@@ -346,8 +424,9 @@ fun CrispGhostButton(
             }
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelLarge,
+                fontFamily = DmSansFamily,
                 fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -364,15 +443,19 @@ fun healthColor(health: QuotaHealth): Color = when (health) {
 }
 
 /**
- * Frameless Chronometer Telemetry Dial floating directly on #060709 void.
- * Ultra-crisp 54sp tabular hero figure + single minimal caption. Zero box/border bloat.
+ * Frameless Swiss Chronometer Dial floating on #060709 void.
+ * Crisp Instrument Sans tabular numerals with smooth animated updates, clean rounded sweep arc, zero dot artefacts.
  */
 @Composable
 fun PrecisionDialGauge(
     snapshot: QuotaSnapshot,
     modifier: Modifier = Modifier
 ) {
-    val signalAccent = healthColor(snapshot.health)
+    val signalAccent by animateColorAsState(
+        targetValue = healthColor(snapshot.health),
+        animationSpec = tween(350, easing = FastOutSlowInEasing),
+        label = "dial_accent"
+    )
 
     val animatedFraction by animateFloatAsState(
         targetValue = snapshot.dailyFractionRemaining,
@@ -401,19 +484,18 @@ fun PrecisionDialGauge(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(256.dp),
+            .height(258.dp),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(248.dp)) {
+        Canvas(modifier = Modifier.size(250.dp)) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val startAngle = 148f
             val totalSweep = 244f
 
-            // Subtle ambient radial halo behind active arc
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        signalAccent.copy(alpha = 0.08f),
+                        signalAccent.copy(alpha = 0.07f),
                         Color.Transparent
                     ),
                     center = center,
@@ -423,7 +505,7 @@ fun PrecisionDialGauge(
                 center = center
             )
 
-            // 48 machined micro-ticks
+            // 48 precision radial ticks
             val tickCount = 48
             val outerR = size.minDimension / 2f - 2.dp.toPx()
             val innerR = outerR - 6.dp.toPx()
@@ -444,7 +526,7 @@ fun PrecisionDialGauge(
                     center.y + (outerR * sin(rad)).toFloat()
                 )
                 val tickColor = if (i <= activeTicks && animatedFraction > 0f) {
-                    if (isMajor) signalAccent.copy(alpha = 0.85f) else signalAccent.copy(alpha = 0.35f)
+                    if (isMajor) signalAccent.copy(alpha = 0.85f) else signalAccent.copy(alpha = 0.32f)
                 } else {
                     if (isMajor) HairlineBorder else HairlineSubtle
                 }
@@ -452,12 +534,12 @@ fun PrecisionDialGauge(
                     color = tickColor,
                     start = p1,
                     end = p2,
-                    strokeWidth = if (isMajor) 1.5.dp.toPx() else 0.9.dp.toPx(),
+                    strokeWidth = if (isMajor) 1.5.dp.toPx() else 0.85.dp.toPx(),
                     cap = StrokeCap.Round
                 )
             }
 
-            // Razor-clean 5dp sweep arc
+            // Razor-clean 5dp sweep arc with pure rounded ends
             val arcRadius = innerR - 14.dp.toPx()
             val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
             val arcTopLeft = Offset(center.x - arcRadius, center.y - arcRadius)
@@ -478,9 +560,9 @@ fun PrecisionDialGauge(
                 drawArc(
                     brush = Brush.sweepGradient(
                         colors = listOf(
-                            signalAccent.copy(alpha = 0.4f),
+                            signalAccent.copy(alpha = 0.45f),
                             signalAccent,
-                            SoftIce.copy(alpha = 0.92f)
+                            SoftIce.copy(alpha = 0.9f)
                         )
                     ),
                     startAngle = startAngle,
@@ -490,20 +572,6 @@ fun PrecisionDialGauge(
                     size = arcSize,
                     style = Stroke(width = strokePx, cap = StrokeCap.Round)
                 )
-
-                val endRad = (startAngle + sweepAngle) * (PI / 180.0)
-                val tipX = center.x + (arcRadius * cos(endRad)).toFloat()
-                val tipY = center.y + (arcRadius * sin(endRad)).toFloat()
-                drawCircle(
-                    color = signalAccent.copy(alpha = 0.32f),
-                    radius = 7.dp.toPx(),
-                    center = Offset(tipX, tipY)
-                )
-                drawCircle(
-                    color = SoftIce,
-                    radius = 2.8.dp.toPx(),
-                    center = Offset(tipX, tipY)
-                )
             }
         }
 
@@ -511,27 +579,36 @@ fun PrecisionDialGauge(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(top = 14.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = heroNumber,
-                    fontFamily = JetBrainsMonoFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 54.sp,
-                    lineHeight = 56.sp,
-                    letterSpacing = (-2.0).sp,
-                    color = SoftIce
-                )
-                Text(
-                    text = heroUnit,
-                    fontFamily = JetBrainsMonoFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 15.sp,
-                    color = MutedSteel,
-                    modifier = Modifier.padding(bottom = 9.dp)
-                )
+            AnimatedContent(
+                targetState = heroNumber to heroUnit,
+                transitionSpec = {
+                    (fadeIn(tween(240)) + slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 5 }) togetherWith
+                        (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 5 })
+                },
+                label = "hero_number_roll"
+            ) { (num, unit) ->
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = num,
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = 56.sp,
+                            lineHeight = 58.sp,
+                            letterSpacing = (-2.2).sp
+                        ),
+                        color = SoftIce
+                    )
+                    Text(
+                        text = unit,
+                        fontFamily = InstrumentSansFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp,
+                        color = MutedSteel,
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
@@ -551,8 +628,19 @@ fun FourGFiveGSplitBar(
 ) {
     val total = (fourGMeteredMb + fiveGUnmeteredMb).coerceAtLeast(1.0)
     val hasAny = fourGMeteredMb + fiveGUnmeteredMb > 0.0
-    val fourGShare = if (hasAny) (fourGMeteredMb / total).toFloat().coerceIn(0f, 1f) else 0f
-    val fiveGShare = if (hasAny) (fiveGUnmeteredMb / total).toFloat().coerceIn(0f, 1f) else 0f
+    val targetFourG = if (hasAny) (fourGMeteredMb / total).toFloat().coerceIn(0f, 1f) else 0f
+    val targetFiveG = if (hasAny) (fiveGUnmeteredMb / total).toFloat().coerceIn(0f, 1f) else 0f
+
+    val fourGShare by animateFloatAsState(
+        targetValue = targetFourG,
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "split_4g"
+    )
+    val fiveGShare by animateFloatAsState(
+        targetValue = targetFiveG,
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "split_5g"
+    )
 
     Row(
         modifier = modifier
@@ -619,14 +707,18 @@ fun QuotaLinearBar(
     }
 }
 
+/**
+ * Frameless 7-day usage chart.
+ * Past days display a single unified cellular usage bar (since historical 4G/5G split is irrelevant
+ * after a daily reset), while Today highlights the live 4G metered vs 5G unlimited split.
+ */
 @Composable
 fun SevenDayUsageChart(
     points: List<DailyUsagePoint>,
-    onSelectDay: ((DailyUsagePoint) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val maxVal = max(
-        points.maxOfOrNull { max(it.usedMb + it.fiveGUnmeteredMb, it.quotaMb) } ?: 1024.0,
+        points.maxOfOrNull { max(it.totalMobileMb, it.quotaMb) } ?: 1024.0,
         512.0
     )
 
@@ -667,48 +759,61 @@ fun SevenDayUsageChart(
 
                 points.forEachIndexed { index, pt ->
                     val left = slotWidth * index + (slotWidth - barWidth) / 2f
-                    val fourGRatio = (pt.usedMb / maxVal).toFloat().coerceIn(0f, 1f)
-                    val fiveGRatio = (pt.fiveGUnmeteredMb / maxVal).toFloat().coerceIn(0f, 1f - fourGRatio)
-
-                    val fourGH = if (pt.usedMb > 0.0) {
-                        (chartHeight * fourGRatio).coerceAtLeast(4.dp.toPx())
-                    } else if (pt.fiveGUnmeteredMb <= 0.0) {
-                        2.dp.toPx()
-                    } else {
-                        0f
-                    }
-                    val fiveGH = if (pt.fiveGUnmeteredMb > 0.0) {
-                        (chartHeight * fiveGRatio).coerceAtLeast(4.dp.toPx())
-                    } else {
-                        0f
-                    }
-
                     val baseBottom = chartHeight + 5.dp.toPx()
-                    if (fourGH > 0f) {
-                        val fourGTop = baseBottom - fourGH
-                        val fourGColor = when {
-                            pt.usedMb > pt.quotaMb -> SolarAmber
-                            index == points.lastIndex -> ElectricCyan
-                            pt.isBackfilled -> ElectricCyan.copy(alpha = 0.42f)
-                            else -> ElectricCyan.copy(alpha = 0.65f)
+
+                    if (!pt.showRadioSplit) {
+                        // Unified historical mobile usage bar
+                        val totalRatio = (pt.totalMobileMb / maxVal).toFloat().coerceIn(0f, 1f)
+                        val barH = if (pt.totalMobileMb > 0.0) {
+                            (chartHeight * totalRatio).coerceAtLeast(4.dp.toPx())
+                        } else {
+                            2.dp.toPx()
                         }
                         drawRoundRect(
-                            color = fourGColor,
-                            topLeft = Offset(left, fourGTop),
-                            size = Size(barWidth, fourGH),
+                            color = if (pt.totalMobileMb > 0.0) MutedSteel.copy(alpha = 0.55f) else HairlineBorder,
+                            topLeft = Offset(left, baseBottom - barH),
+                            size = Size(barWidth, barH),
                             cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
                         )
-                    }
+                    } else {
+                        // Active cycle day (Today): crisp 4G metered + 5G unlimited stacked bar
+                        val fourGRatio = (pt.usedMb / maxVal).toFloat().coerceIn(0f, 1f)
+                        val fiveGRatio = (pt.fiveGUnmeteredMb / maxVal).toFloat().coerceIn(0f, 1f - fourGRatio)
 
-                    if (fiveGH > 0f) {
-                        val anchorY = if (fourGH > 0f) (baseBottom - fourGH - 2.dp.toPx()) else baseBottom
-                        val fiveGTop = (anchorY - fiveGH).coerceAtLeast(2.dp.toPx())
-                        drawRoundRect(
-                            color = EmeraldNeon.copy(alpha = if (pt.isBackfilled) 0.55f else 0.85f),
-                            topLeft = Offset(left, fiveGTop),
-                            size = Size(barWidth, fiveGH),
-                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-                        )
+                        val fourGH = if (pt.usedMb > 0.0) {
+                            (chartHeight * fourGRatio).coerceAtLeast(4.dp.toPx())
+                        } else if (pt.fiveGUnmeteredMb <= 0.0) {
+                            2.dp.toPx()
+                        } else {
+                            0f
+                        }
+                        val fiveGH = if (pt.fiveGUnmeteredMb > 0.0) {
+                            (chartHeight * fiveGRatio).coerceAtLeast(4.dp.toPx())
+                        } else {
+                            0f
+                        }
+
+                        if (fourGH > 0f) {
+                            val fourGTop = baseBottom - fourGH
+                            val fourGColor = if (pt.usedMb > pt.quotaMb) SolarAmber else ElectricCyan
+                            drawRoundRect(
+                                color = fourGColor,
+                                topLeft = Offset(left, fourGTop),
+                                size = Size(barWidth, fourGH),
+                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                            )
+                        }
+
+                        if (fiveGH > 0f) {
+                            val anchorY = if (fourGH > 0f) (baseBottom - fourGH - 2.dp.toPx()) else baseBottom
+                            val fiveGTop = (anchorY - fiveGH).coerceAtLeast(2.dp.toPx())
+                            drawRoundRect(
+                                color = EmeraldNeon.copy(alpha = 0.9f),
+                                topLeft = Offset(left, fiveGTop),
+                                size = Size(barWidth, fiveGH),
+                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                            )
+                        }
                     }
                 }
             }
@@ -720,36 +825,26 @@ fun SevenDayUsageChart(
             horizontalArrangement = Arrangement.SpaceAround
         ) {
             points.forEachIndexed { idx, pt ->
-                val tappable = pt.isBackfilled && onSelectDay != null && (pt.usedMb + pt.fiveGUnmeteredMb) > 0.1
+                val isToday = idx == points.lastIndex
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .then(
-                            if (tappable) Modifier.clickable { onSelectDay?.invoke(pt) } else Modifier
-                        )
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = DataFormatters.formatCompactDataMb(pt.usedMb + pt.fiveGUnmeteredMb),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (idx == points.lastIndex) SoftIce else DimSlate
+                        text = DataFormatters.formatCompactDataMb(pt.totalMobileMb),
+                        fontFamily = InstrumentSansFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.sp,
+                        color = if (isToday) SoftIce else DimSlate
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = pt.dayLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (idx == points.lastIndex) SoftIce else MutedSteel
+                        fontFamily = DmSansFamily,
+                        fontWeight = if (isToday) FontWeight.Medium else FontWeight.Normal,
+                        fontSize = 11.5.sp,
+                        color = if (isToday) SoftIce else MutedSteel
                     )
-                    if (tappable) {
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(4.dp)
-                                .clip(CircleShape)
-                                .background(if (pt.fiveGUnmeteredMb > pt.usedMb) EmeraldNeon else DimSlate)
-                        )
-                    }
                 }
             }
         }
@@ -763,13 +858,20 @@ data class DockNavItem(
     val unselectedIcon: ImageVector
 )
 
+/**
+ * Floating Matte Glass Dock synced 1:1 with HorizontalPager progress for fluid, zero-lag tab glides.
+ */
 @Composable
 fun FloatingNavDock(
     items: List<DockNavItem>,
-    currentRoute: String,
-    onSelectRoute: (String) -> Unit,
+    selectedIndex: Int,
+    pageProgress: Float,
+    onSelectIndex: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (items.isEmpty()) return
+    val clampedProgress = pageProgress.coerceIn(0f, (items.size - 1).toFloat())
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -777,59 +879,90 @@ fun FloatingNavDock(
             .padding(horizontal = 24.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
-                .clip(RoundedCornerShape(28.dp))
+                .height(58.dp)
+                .clip(RoundedCornerShape(29.dp))
                 .background(ObsidianSurface.copy(alpha = 0.96f))
                 .border(
                     width = 0.75.dp,
                     brush = Brush.verticalGradient(listOf(SpecularTop, SpecularBottom)),
-                    shape = RoundedCornerShape(28.dp)
+                    shape = RoundedCornerShape(29.dp)
                 )
-                .padding(horizontal = 5.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 5.dp, vertical = 5.dp)
         ) {
-            items.forEach { item ->
-                val selected = currentRoute == item.route
-                val pillBg by animateColorAsState(
-                    targetValue = if (selected) SlateElevated else Color.Transparent,
-                    label = "dock_bg"
-                )
-                val iconTint by animateColorAsState(
-                    targetValue = if (selected) SoftIce else MutedSteel,
-                    label = "dock_tint"
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(pillBg)
-                        .clickable { onSelectRoute(item.route) }
-                        .testTag("nav_tab_${item.route}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+            val slotWidth = maxWidth / items.size
+            val pillOffset = slotWidth * clampedProgress
+
+            // Continuous capsule synced directly to pager position
+            Box(
+                modifier = Modifier
+                    .offset(x = pillOffset)
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(SlateElevated)
+                    .border(
+                        width = 0.5.dp,
+                        brush = Brush.verticalGradient(listOf(SpecularTop, SpecularBottom)),
+                        shape = RoundedCornerShape(24.dp)
+                    )
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { index, item ->
+                    val selected = selectedIndex == index
+                    val iconTint by animateColorAsState(
+                        targetValue = if (selected) SoftIce else MutedSteel,
+                        animationSpec = tween(180),
+                        label = "dock_tint"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.06f else 0.94f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "dock_icon_scale"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(24.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onSelectIndex(index) }
+                            .testTag("nav_tab_${item.route}"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                            contentDescription = item.label,
-                            tint = iconTint,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Spacer(modifier = Modifier.height(1.dp))
-                        Text(
-                            text = item.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 9.5.sp,
-                            color = iconTint,
-                            maxLines = 1
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                contentDescription = item.label,
+                                tint = iconTint,
+                                modifier = Modifier
+                                    .size(19.dp)
+                                    .scale(iconScale)
+                            )
+                            Spacer(modifier = Modifier.height(1.dp))
+                            Text(
+                                text = item.label,
+                                fontFamily = DmSansFamily,
+                                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                fontSize = 10.sp,
+                                color = iconTint,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

@@ -39,11 +39,12 @@ data class ActiveBucketState(
 data class DailyUsagePoint(
     val dateKey: String,
     val dayLabel: String,
+    val totalMobileMb: Double,
     val usedMb: Double,
     val fiveGUnmeteredMb: Double,
     val quotaMb: Double,
     val unmeteredMb: Double,
-    val isBackfilled: Boolean = false
+    val showRadioSplit: Boolean = false
 )
 
 data class QuotaSnapshot(
@@ -67,6 +68,8 @@ data class QuotaSnapshot(
     val effectiveUsedTodayMb: Double,
     val fourGMeteredTodayMb: Double,
     val fiveGUnmeteredTodayMb: Double,
+    val todayTotalMobileMb: Double,
+    val hasUncalibratedPreInstallToday: Boolean,
     val unmeteredUsedTodayMb: Double,
     val dailyFractionRemaining: Float,
     val dailyPercentUsed: Int,
@@ -128,9 +131,23 @@ object StackedQuotaCalculator {
         val todayLedger = ledgerByDate[todayKey]
 
         val effectiveUsedTodayMb = computeEffectiveUsed(todayLedger)
-        val fiveGTodayMb = todayLedger?.fiveGUnmeteredMb ?: 0.0
         val offPeakTodayMb = todayLedger?.unmeteredWindowMb ?: 0.0
+        val todayTotalMobileMb = maxOf(
+            todayLedger?.measuredMobileMb ?: 0.0,
+            effectiveUsedTodayMb + (todayLedger?.fiveGUnmeteredMb ?: 0.0) + offPeakTodayMb
+        )
+        // 5G usage today is strictly Total Today - 4G Today (minus any off-peak window) when plan supports 5G Unlimited
+        val fiveGTodayMb = if (plan.supports5gUnlimited) {
+            (todayTotalMobileMb - effectiveUsedTodayMb - offPeakTodayMb).coerceAtLeast(0.0)
+        } else {
+            0.0
+        }
         val unmeteredTodayMb = fiveGTodayMb + offPeakTodayMb
+        val hasUncalibratedPreInstallToday = todayLedger != null &&
+            todayLedger.isBackfilled &&
+            todayLedger.calibrationUsedOverrideMb == null &&
+            todayTotalMobileMb > 10.0 &&
+            plan.supports5gUnlimited
 
         val effectiveBasePoolUsedMb = when (cadence) {
             QuotaCadence.DAILY_RESET -> effectiveUsedTodayMb
@@ -282,14 +299,24 @@ object StackedQuotaCalculator {
             val dayEpoch = nowEpochMs - TimeUnit.DAYS.toMillis(daysAgo.toLong())
             val key = QuotaRepository.todayDateKey(dayEpoch)
             val entry = ledgerByDate[key]
+            val isToday = daysAgo == 0
+            val entryTotalMb = if (isToday) {
+                todayTotalMobileMb
+            } else {
+                maxOf(
+                    entry?.measuredMobileMb ?: 0.0,
+                    (entry?.fourGMeteredMb ?: 0.0) + (entry?.fiveGUnmeteredMb ?: 0.0) + (entry?.unmeteredWindowMb ?: 0.0)
+                )
+            }
             DailyUsagePoint(
                 dateKey = key,
-                dayLabel = if (daysAgo == 0) "Today" else DataFormatters.formatDayLabel(key),
-                usedMb = computeEffectiveUsed(entry),
-                fiveGUnmeteredMb = entry?.fiveGUnmeteredMb ?: 0.0,
+                dayLabel = if (isToday) "Today" else DataFormatters.formatDayLabel(key),
+                totalMobileMb = entryTotalMb,
+                usedMb = if (isToday) effectiveUsedTodayMb else 0.0,
+                fiveGUnmeteredMb = if (isToday) fiveGTodayMb else 0.0,
                 quotaMb = if (cadence == QuotaCadence.DAILY_RESET) baseQuotaMb else (baseQuotaMb / totalDays),
-                unmeteredMb = (entry?.unmeteredWindowMb ?: 0.0) + (entry?.fiveGUnmeteredMb ?: 0.0),
-                isBackfilled = entry?.isBackfilled == true
+                unmeteredMb = if (isToday) unmeteredTodayMb else 0.0,
+                showRadioSplit = isToday && plan.supports5gUnlimited
             )
         }
 
@@ -314,6 +341,8 @@ object StackedQuotaCalculator {
             effectiveUsedTodayMb = effectiveUsedTodayMb,
             fourGMeteredTodayMb = effectiveUsedTodayMb,
             fiveGUnmeteredTodayMb = fiveGTodayMb,
+            todayTotalMobileMb = todayTotalMobileMb,
+            hasUncalibratedPreInstallToday = hasUncalibratedPreInstallToday,
             unmeteredUsedTodayMb = unmeteredTodayMb,
             dailyFractionRemaining = dailyFractionRemaining,
             dailyPercentUsed = dailyPercentUsed,
@@ -335,22 +364,23 @@ object StackedQuotaCalculator {
     }
 
     /**
-     * Computes ONLY the metered 4G usage that counts against the daily/cycle cap.
-     * 5G Unlimited traffic (`fiveGUnmeteredMb`) and off-peak free traffic (`unmeteredWindowMb`)
-     * are strictly excluded.
+     * Computes ONLY the metered 4G usage that counts against the active daily/cycle cap.
+     * Pre-install backfilled historical bytes and 5G Unlimited traffic are strictly excluded.
      */
     fun computeEffectiveUsed(ledger: UsageLedgerEntity?): Double {
         if (ledger == null) return 0.0
         val override = ledger.calibrationUsedOverrideMb
         return if (override != null) {
-            // If radio split added 4G bytes after calibration, fourGMeteredMb starts at override and increments only on 4G
             val baseFromCalib = maxOf(override, ledger.fourGMeteredMb)
             (baseFromCalib + ledger.manualDeltaMb).coerceAtLeast(0.0)
+        } else if (ledger.isBackfilled) {
+            // Historical or uncalibrated pre-install ledger: only count live post-install 4G deltas & manual edits
+            (ledger.fourGMeteredMb + ledger.manualDeltaMb).coerceAtLeast(0.0)
         } else {
-            val meteredMeasured = if (ledger.fourGMeteredMb > 0.0 || ledger.fiveGUnmeteredMb > 0.0) {
+            val meteredMeasured = if (ledger.fourGMeteredMb > 0.0 || ledger.fiveGUnmeteredMb > 0.0 || ledger.unmeteredWindowMb > 0.0) {
                 ledger.fourGMeteredMb
             } else {
-                (ledger.measuredMobileMb - ledger.fiveGUnmeteredMb - ledger.unmeteredWindowMb).coerceAtLeast(0.0)
+                ledger.measuredMobileMb.coerceAtLeast(0.0)
             }
             (meteredMeasured + ledger.manualDeltaMb).coerceAtLeast(0.0)
         }

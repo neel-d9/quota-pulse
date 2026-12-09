@@ -171,17 +171,6 @@ class QuotaPulseViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun toggleBackfilledDayAsFiveG(dateKey: String) {
-        val currentPlan = uiState.value.currentSnapshot?.plan ?: return
-        viewModelScope.launch {
-            val isNow5g = repository.toggleBackfilledDayAsFiveG(currentPlan.id, dateKey)
-            _snackbarEvents.tryEmit(
-                if (isNow5g) "$dateKey marked as 5G Unlimited" else "$dateKey marked as 4G Metered"
-            )
-            broadcastWidgetUpdate()
-        }
-    }
-
     fun setPerAppDaysFilter(days: Int) {
         perAppDays.value = days
         viewModelScope.launch {
@@ -287,11 +276,13 @@ class QuotaPulseViewModel(application: Application) : AndroidViewModel(applicati
                 isActive = true,
                 notes = preset.perksSummary
             )
+            val osTodayReading = telemetryProvider.readTodayMobileUsage(plan.resetHourLocal)
             val newId = repository.activatePlan(
                 plan = plan,
                 initialBonusMb = preset.bonusMb,
                 bonusTitle = "${preset.name} Bonus",
-                initialUsedTodayMb = startingUsedTodayMb
+                initialUsedTodayMb = startingUsedTodayMb,
+                currentOsTodayMobileMb = osTodayReading.todayMobileMb
             )
             selectedSimSlot.value = simSlot
             val savedPlan = plan.copy(id = newId)
@@ -354,10 +345,12 @@ class QuotaPulseViewModel(application: Application) : AndroidViewModel(applicati
                 isActive = true,
                 notes = perks
             )
+            val osTodayReading = telemetryProvider.readTodayMobileUsage(plan.resetHourLocal)
             val newId = repository.activatePlan(
                 plan = plan,
                 initialBonusMb = bonusMb.coerceAtLeast(0.0),
-                bonusTitle = "Plan Bonus"
+                bonusTitle = "Plan Bonus",
+                currentOsTodayMobileMb = osTodayReading.todayMobileMb
             )
             if (saveAsPreset) {
                 repository.saveCustomPreset(
@@ -440,9 +433,25 @@ class QuotaPulseViewModel(application: Application) : AndroidViewModel(applicati
                 planId = snapshot.plan.id,
                 targetRemainingMb = targetRemainingMb.coerceAtLeast(0.0),
                 dailyOrCycleQuotaMb = snapshot.baseQuotaMb,
-                currentMeasuredMobileMb = reading.todayMobileMb
+                currentMeasuredMobileMb = reading.todayMobileMb,
+                supports5gUnlimited = snapshot.plan.supports5gUnlimited
             )
             _snackbarEvents.tryEmit("Synced 4G balance to ${DataFormatters.formatDataMb(targetRemainingMb)}")
+            broadcastWidgetUpdate()
+        }
+    }
+
+    fun calibrateFourGUsedTodayMb(fourGUsedMb: Double) {
+        val snapshot = uiState.value.currentSnapshot ?: return
+        viewModelScope.launch {
+            val reading = telemetryProvider.readTodayMobileUsage(snapshot.plan.resetHourLocal)
+            repository.calibrateFourGUsedToday(
+                planId = snapshot.plan.id,
+                fourGUsedMb = fourGUsedMb.coerceAtLeast(0.0),
+                currentMeasuredMobileMb = reading.todayMobileMb,
+                supports5gUnlimited = snapshot.plan.supports5gUnlimited
+            )
+            _snackbarEvents.tryEmit("Synced 4G used today to ${DataFormatters.formatDataMb(fourGUsedMb)}")
             broadcastWidgetUpdate()
         }
     }

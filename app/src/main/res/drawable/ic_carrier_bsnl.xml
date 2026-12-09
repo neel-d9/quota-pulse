@@ -1,0 +1,44 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Crisp Light Plate for BSNL Twin-Arrow Globe -->
+    <path
+        android:fillColor="#F4F6FA"
+        android:pathData="M24,2 A22,22 0 1,1 23.99,2 Z" />
+
+    <!-- Inner Telecom Globe -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#0054A6"
+        android:strokeWidth="1.8"
+        android:pathData="M24,15.5 A8.5,8.5 0 1,1 23.99,15.5 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#0054A6"
+        android:strokeWidth="1.4"
+        android:pathData="M16,24 L32,24 M24,15.5 C20.5,19 20.5,29 24,32.5 M24,15.5 C27.5,19 27.5,29 24,32.5" />
+
+    <!-- Upper Sweeping Red Arrow -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E31E24"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M12.5,19 C14.5,12.5 21,9.2 28,10.5 C32,11.2 35,13.6 36.8,16.8" />
+    <path
+        android:fillColor="#E31E24"
+        android:pathData="M38.2,19.4 L32.8,17.2 L37.6,13.6 Z" />
+
+    <!-- Lower Sweeping Blue Arrow -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#0054A6"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M35.5,29 C33.5,35.5 27,38.8 20,37.5 C16,36.8 13,34.4 11.2,31.2" />
+    <path
+        android:fillColor="#0054A6"
+        android:pathData="M9.8,28.6 L15.2,30.8 L10.4,34.4 Z" />
+</vector>

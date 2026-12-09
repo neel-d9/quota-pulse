@@ -191,4 +191,83 @@ class ExampleUnitTest {
         assertTrue(StackedQuotaCalculator.isWithinHourWindow(currentHour = 4, startHour = 23, endHour = 6))
         assertFalse(StackedQuotaCalculator.isWithinHourWindow(currentHour = 12, startHour = 23, endHour = 6))
     }
+
+    @Test
+    fun historicalUsage_isUnifiedAndTodayFiveGEqualsTotalMinusFourG() {
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 8, 17, 0, 0)
+        }.timeInMillis
+
+        val plan = UserPlanEntity(
+            id = 3,
+            carrier = Carrier.JIO.name,
+            planName = "Jio True 5G",
+            priceInr = 349,
+            cadenceType = QuotaCadence.DAILY_RESET.name,
+            quotaMb = 2048.0,
+            validityDays = 28,
+            startDateEpochMs = now - TimeUnit.DAYS.toMillis(4),
+            endDateEpochMs = now + TimeUnit.DAYS.toMillis(24),
+            supports5gUnlimited = true
+        )
+
+        val yesterdayKey = QuotaRepository.todayDateKey(now - TimeUnit.DAYS.toMillis(1))
+        val todayKey = QuotaRepository.todayDateKey(now)
+
+        val pastLedger = UsageLedgerEntity(
+            planId = 3,
+            dateKey = yesterdayKey,
+            measuredMobileMb = 4096.0,
+            fourGMeteredMb = 0.0,
+            fiveGUnmeteredMb = 0.0,
+            isBackfilled = true
+        )
+        val preInstallToday = UsageLedgerEntity(
+            planId = 3,
+            dateKey = todayKey,
+            measuredMobileMb = 3072.0,
+            fourGMeteredMb = 0.0,
+            fiveGUnmeteredMb = 3072.0,
+            isBackfilled = true
+        )
+
+        val snapBeforeCalib = StackedQuotaCalculator.calculate(
+            plan = plan,
+            buckets = emptyList(),
+            ledgers = listOf(pastLedger, preInstallToday),
+            nowEpochMs = now
+        )
+
+        // Past day is unified (no 4G/5G split) and never drains today's 4G cap
+        val yesterdayPoint = snapBeforeCalib.last7Days.first { it.dateKey == yesterdayKey }
+        assertEquals(4096.0, yesterdayPoint.totalMobileMb, 0.1)
+        assertEquals(0.0, yesterdayPoint.usedMb, 0.1)
+        assertEquals(0.0, yesterdayPoint.fiveGUnmeteredMb, 0.1)
+        assertFalse(yesterdayPoint.showRadioSplit)
+
+        // Uncalibrated pre-install today defaults 4G to 0 and derives 5G = Total - 4G
+        assertEquals(2048.0, snapBeforeCalib.baseRemainingMb, 0.1)
+        assertEquals(0.0, snapBeforeCalib.fourGMeteredTodayMb, 0.1)
+        assertEquals(3072.0, snapBeforeCalib.fiveGUnmeteredTodayMb, 0.1)
+        assertTrue(snapBeforeCalib.hasUncalibratedPreInstallToday)
+
+        // After calibrating 4G used today to 512 MB, 5G = 3072 - 512 = 2560 MB
+        val calibratedToday = preInstallToday.copy(
+            fourGMeteredMb = 512.0,
+            fiveGUnmeteredMb = 2560.0,
+            calibrationUsedOverrideMb = 512.0,
+            calibrationMeasuredAtTimeMb = 3072.0,
+            isBackfilled = false
+        )
+        val snapAfterCalib = StackedQuotaCalculator.calculate(
+            plan = plan,
+            buckets = emptyList(),
+            ledgers = listOf(pastLedger, calibratedToday),
+            nowEpochMs = now
+        )
+        assertEquals(1536.0, snapAfterCalib.baseRemainingMb, 0.1)
+        assertEquals(512.0, snapAfterCalib.fourGMeteredTodayMb, 0.1)
+        assertEquals(2560.0, snapAfterCalib.fiveGUnmeteredTodayMb, 0.1)
+        assertFalse(snapAfterCalib.hasUncalibratedPreInstallToday)
+    }
 }

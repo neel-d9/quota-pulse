@@ -10,13 +10,14 @@ import com.example.ui.theme.ViMagenta
 enum class Carrier(
     val displayName: String,
     val shortBadge: String,
+    val monogram: String,
     val accentColor: Color
 ) {
-    JIO("Reliance Jio", "Jio", JioBlue),
-    AIRTEL("Bharti Airtel", "Airtel", AirtelCrimson),
-    VI("Vodafone Idea", "Vi", ViMagenta),
-    BSNL("BSNL Mobile", "BSNL", BsnlTeal),
-    CUSTOM("Custom ISP", "Custom", CustomIndigo);
+    JIO("Reliance Jio", "Jio", "J", JioBlue),
+    AIRTEL("Bharti Airtel", "Airtel", "A", AirtelCrimson),
+    VI("Vodafone Idea", "Vi", "V", ViMagenta),
+    BSNL("BSNL Mobile", "BSNL", "B", BsnlTeal),
+    CUSTOM("Custom ISP", "Custom", "C", CustomIndigo);
 
     companion object {
         fun fromString(value: String): Carrier =

@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -51,13 +49,15 @@ import com.example.data.model.PresetCategory
 import com.example.data.model.QuotaCadence
 import com.example.data.model.RolloverMode
 import com.example.domain.DataFormatters
+import com.example.ui.components.CarrierLogo
 import com.example.ui.components.CrispPrimaryButton
 import com.example.ui.components.PrecisionHairline
 import com.example.ui.components.SegmentedPillBar
 import com.example.ui.theme.DimSlate
+import com.example.ui.theme.DmSansFamily
 import com.example.ui.theme.EmeraldNeon
 import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.InstrumentSansFamily
 import com.example.ui.theme.MutedSteel
 import com.example.ui.theme.RecessedTrack
 import com.example.ui.theme.SlateCard
@@ -98,7 +98,6 @@ fun PlansCatalogScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 104.dp)
     ) {
-        // Minimal Top Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -129,7 +128,9 @@ fun PlansCatalogScreen(
                     )
                     Text(
                         text = "Custom",
-                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = DmSansFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.5.sp,
                         color = SoftIce
                     )
                 }
@@ -137,12 +138,17 @@ fun PlansCatalogScreen(
             Spacer(modifier = Modifier.height(18.dp))
         }
 
-        // Clean Recessed Search Field
         item {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search ₹349, 5G, rollover...", color = DimSlate) },
+                placeholder = {
+                    Text(
+                        "Search ₹349, 5G, rollover...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = DimSlate
+                    )
+                },
                 leadingIcon = {
                     Icon(
                         Icons.Filled.Search,
@@ -178,7 +184,6 @@ fun PlansCatalogScreen(
             Spacer(modifier = Modifier.height(14.dp))
         }
 
-        // Carrier Segmented Bar
         item {
             SegmentedPillBar(
                 items = listOf(
@@ -194,7 +199,6 @@ fun PlansCatalogScreen(
             Spacer(modifier = Modifier.height(12.dp))
         }
 
-        // Minimal Category Strip
         item {
             Row(
                 modifier = Modifier
@@ -260,67 +264,65 @@ fun PlansCatalogScreen(
                     if (isBooster) append(" · Booster")
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            if (isBooster && hasActivePlan) {
-                                onAddBoosterDirectly(preset)
-                            } else {
-                                onSelectPresetToActivate(preset)
+                Column(modifier = Modifier.animateItem()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (isBooster && hasActivePlan) {
+                                    onAddBoosterDirectly(preset)
+                                } else {
+                                    onSelectPresetToActivate(preset)
+                                }
+                            }
+                            .padding(vertical = 15.dp)
+                            .testTag(if (isBooster) "add_booster_preset_${preset.id}" else "activate_preset_${preset.id}"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(13.dp)
+                        ) {
+                            CarrierLogo(carrier = carrier, size = 30.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = preset.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = SoftIce,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = specLine,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = when {
+                                        isBooster -> SolarAmber.copy(alpha = 0.9f)
+                                        preset.supports5gUnlimited -> EmeraldNeon.copy(alpha = 0.85f)
+                                        else -> MutedSteel
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                        .padding(vertical = 15.dp)
-                        .testTag(if (isBooster) "add_booster_preset_${preset.id}" else "activate_preset_${preset.id}"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(carrier.accentColor)
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Text(
+                            text = DataFormatters.formatRupees(preset.priceInr),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = InstrumentSansFamily,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = SoftIce
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = preset.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = SoftIce,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = specLine,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = when {
-                                    isBooster -> SolarAmber
-                                    preset.supports5gUnlimited -> EmeraldNeon.copy(alpha = 0.85f)
-                                    else -> MutedSteel
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
                     }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Text(
-                        text = DataFormatters.formatRupees(preset.priceInr),
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SoftIce
-                    )
+                    PrecisionHairline()
                 }
-                PrecisionHairline()
             }
         }
     }

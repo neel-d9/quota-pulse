@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +47,7 @@ import com.example.ui.theme.DimSlate
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldNeon
 import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.InstrumentSansFamily
 import com.example.ui.theme.MutedSteel
 import com.example.ui.theme.SoftIce
 import com.example.ui.theme.SolarAmber
@@ -53,21 +58,18 @@ fun InsightsScreen(
     state: QuotaPulseUiState,
     onChangePerAppDays: (Int) -> Unit,
     onRefreshTelemetry: () -> Unit,
-    onToggleBackfilledDay: (String) -> Unit,
     onOpenUsageAccessSettings: () -> Unit,
     onOpenDataSaverSettings: () -> Unit
 ) {
     val snapshot = state.currentSnapshot
-    val avgDailyMb = snapshot?.last7Days?.map { it.usedMb }?.average()?.takeIf { !it.isNaN() } ?: 0.0
-    val total4g7dMb = snapshot?.last7Days?.sumOf { it.usedMb } ?: 0.0
-    val total5g7dMb = snapshot?.last7Days?.sumOf { it.fiveGUnmeteredMb } ?: 0.0
-    val hasBackfilledDays = snapshot?.last7Days?.any { it.isBackfilled && (it.usedMb + it.fiveGUnmeteredMb) > 0.1 } == true
+    val total7dMb = snapshot?.last7Days?.sumOf { it.totalMobileMb } ?: 0.0
+    val avgDailyMb = snapshot?.last7Days?.map { it.totalMobileMb }?.average()?.takeIf { !it.isNaN() } ?: 0.0
+    val todayFourGMb = snapshot?.fourGMeteredTodayMb ?: 0.0
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 104.dp)
     ) {
-        // Minimal Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -81,7 +83,7 @@ fun InsightsScreen(
                 )
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onRefreshTelemetry)
                         .testTag("insights_refresh_button"),
@@ -106,7 +108,19 @@ fun InsightsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 KpiMetric(
-                    label = "4G AVG",
+                    label = "7D TOTAL",
+                    value = DataFormatters.formatCompactDataMb(total7dMb),
+                    valueColor = SoftIce,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .width(0.5.dp)
+                        .height(34.dp)
+                        .background(HairlineBorder)
+                )
+                KpiMetric(
+                    label = "DAILY AVG",
                     value = DataFormatters.formatCompactDataMb(avgDailyMb),
                     valueColor = SoftIce,
                     modifier = Modifier.weight(1f)
@@ -118,21 +132,9 @@ fun InsightsScreen(
                         .background(HairlineBorder)
                 )
                 KpiMetric(
-                    label = "7D 4G",
-                    value = DataFormatters.formatCompactDataMb(total4g7dMb),
+                    label = "TODAY 4G",
+                    value = DataFormatters.formatCompactDataMb(todayFourGMb),
                     valueColor = ElectricCyan,
-                    modifier = Modifier.weight(1f)
-                )
-                Box(
-                    modifier = Modifier
-                        .width(0.5.dp)
-                        .height(34.dp)
-                        .background(HairlineBorder)
-                )
-                KpiMetric(
-                    label = "7D 5G",
-                    value = DataFormatters.formatCompactDataMb(total5g7dMb),
-                    valueColor = EmeraldNeon,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -141,7 +143,7 @@ fun InsightsScreen(
             Spacer(modifier = Modifier.height(24.dp))
         }
 
-        // Frameless 7-Day Split Chart
+        // Frameless 7-Day Usage Chart: unified past days + live Today 4G/5G split
         if (snapshot != null) {
             item {
                 Row(
@@ -149,35 +151,27 @@ fun InsightsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("7-DAY SPLIT", style = MaterialTheme.typography.labelSmall, color = DimSlate)
+                    Text("7-DAY USAGE", style = MaterialTheme.typography.labelSmall, color = DimSlate)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        LegendDot("4G", ElectricCyan)
-                        LegendDot("5G", EmeraldNeon)
+                        Text("Past", style = MaterialTheme.typography.labelMedium, color = MutedSteel)
+                        Text("4G", style = MaterialTheme.typography.labelMedium, color = ElectricCyan)
+                        if (snapshot.plan.supports5gUnlimited) {
+                            Text("5G", style = MaterialTheme.typography.labelMedium, color = EmeraldNeon)
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
-                SevenDayUsageChart(
-                    points = snapshot.last7Days,
-                    onSelectDay = { pt -> onToggleBackfilledDay(pt.dateKey) }
-                )
-                if (hasBackfilledDays) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Tap an imported day to toggle 4G / 5G",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = DimSlate
-                    )
-                }
+                SevenDayUsageChart(points = snapshot.last7Days)
                 Spacer(modifier = Modifier.height(28.dp))
                 PrecisionHairline()
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
 
-        // Per-App Cellular Section (Frameless)
+        // Per-App Cellular Section
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -188,7 +182,7 @@ fun InsightsScreen(
                 if (state.hasUsageAccessPermission) {
                     Text(
                         text = "Cellular only",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.bodySmall,
                         color = DimSlate
                     )
                 }
@@ -211,47 +205,55 @@ fun InsightsScreen(
                 )
                 Spacer(modifier = Modifier.height(18.dp))
 
-                if (state.perAppUsage.isEmpty()) {
-                    Text(
-                        text = "No cellular traffic in this window",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MutedSteel,
-                        modifier = Modifier.padding(vertical = 12.dp)
-                    )
-                } else {
-                    val maxAppMb = state.perAppUsage.maxOfOrNull { it.mobileMb }?.coerceAtLeast(1.0) ?: 1.0
-                    val sumAppMb = state.perAppUsage.sumOf { it.mobileMb }.coerceAtLeast(1.0)
-                    state.perAppUsage.forEachIndexed { index, app ->
-                        if (index > 0) {
-                            Spacer(modifier = Modifier.height(14.dp))
-                        }
-                        val sharePct = ((app.mobileMb / sumAppMb) * 100.0).toInt().coerceIn(1, 100)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                AnimatedContent(
+                    targetState = state.perAppDaysFilter to state.perAppUsage,
+                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                    label = "per_app_list_transition"
+                ) { (_, apps) ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (apps.isEmpty()) {
                             Text(
-                                text = app.appName,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = SoftIce,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                                text = "No cellular traffic in this window",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MutedSteel,
+                                modifier = Modifier.padding(vertical = 12.dp)
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = DataFormatters.formatDataMb(app.mobileMb),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = SoftIce
-                            )
+                        } else {
+                            val maxAppMb = apps.maxOfOrNull { it.mobileMb }?.coerceAtLeast(1.0) ?: 1.0
+                            val sumAppMb = apps.sumOf { it.mobileMb }.coerceAtLeast(1.0)
+                            apps.forEachIndexed { index, app ->
+                                if (index > 0) {
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                }
+                                val sharePct = ((app.mobileMb / sumAppMb) * 100.0).toInt().coerceIn(1, 100)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = app.appName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = SoftIce,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = DataFormatters.formatDataMb(app.mobileMb),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = SoftIce
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                QuotaLinearBar(
+                                    fractionRemaining = (app.mobileMb / maxAppMb).toFloat().coerceIn(0.04f, 1f),
+                                    accentColor = if (sharePct >= 35) SolarAmber else ElectricCyan,
+                                    height = 3.dp
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        QuotaLinearBar(
-                            fractionRemaining = (app.mobileMb / maxAppMb).toFloat().coerceIn(0.04f, 1f),
-                            accentColor = if (sharePct >= 35) SolarAmber else ElectricCyan,
-                            height = 3.dp
-                        )
                     }
                 }
 
@@ -285,23 +287,12 @@ private fun KpiMetric(
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = value,
-            fontFamily = JetBrainsMonoFamily,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontFamily = InstrumentSansFamily,
+                fontSize = 18.5.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
             color = valueColor
         )
-    }
-}
-
-@Composable
-private fun LegendDot(label: String, color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(
-            modifier = Modifier
-                .size(5.dp)
-                .clip(CircleShape)
-                .background(color)
-        )
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MutedSteel)
     }
 }

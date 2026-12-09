@@ -5,6 +5,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,12 +51,11 @@ import com.example.domain.DataFormatters
 import com.example.telemetry.LiveRadioState
 import com.example.ui.components.CrispGhostButton
 import com.example.ui.components.CrispPrimaryButton
-import com.example.ui.components.LiveRadioBeacon
 import com.example.ui.components.PrecisionHairline
+import com.example.ui.components.RadioStatusChip
 import com.example.ui.components.SegmentedPillBar
 import com.example.ui.theme.DimSlate
 import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.EmeraldNeon
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.MutedSteel
 import com.example.ui.theme.SlateElevated
@@ -102,7 +108,6 @@ fun AlertsScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 104.dp)
     ) {
-        // Minimal Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -114,20 +119,11 @@ fun AlertsScreen(
                     style = MaterialTheme.typography.headlineMedium,
                     color = SoftIce
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    LiveRadioBeacon(
-                        color = if (liveRadioState.hasActiveNrCellSignal) EmeraldNeon else MutedSteel,
-                        isPulsing = liveRadioState.isLiveGuardRunning
-                    )
-                    Text(
-                        text = liveRadioState.conciseStatusLabel(activeMode),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (liveRadioState.hasActiveNrCellSignal) EmeraldNeon else MutedSteel
-                    )
-                }
+                RadioStatusChip(
+                    label = liveRadioState.conciseStatusLabel(activeMode),
+                    isFiveG = liveRadioState.hasActiveNrCellSignal,
+                    isGuardActive = liveRadioState.isLiveGuardRunning
+                )
             }
             Spacer(modifier = Modifier.height(24.dp))
         }
@@ -187,14 +183,20 @@ fun AlertsScreen(
                         onUpdatePlan5gSettings(enabled, activeMode)
                     }
                 )
-                if (activePlan.supports5gUnlimited) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    SegmentedPillBar(
-                        items = FiveGVerificationMode.entries.map { it to it.shortLabel },
-                        selected = activeMode,
-                        onSelect = { mode -> onUpdatePlan5gSettings(true, mode) }
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
+                AnimatedVisibility(
+                    visible = activePlan.supports5gUnlimited,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        SegmentedPillBar(
+                            items = FiveGVerificationMode.entries.map { it to it.shortLabel },
+                            selected = activeMode,
+                            onSelect = { mode -> onUpdatePlan5gSettings(true, mode) }
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
                 }
                 PrecisionHairline()
             }
@@ -220,7 +222,6 @@ fun AlertsScreen(
                 testTag = "master_alerts_switch"
             )
 
-            // Compact inline threshold pills instead of 4 redundant toggle blocks
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -265,13 +266,19 @@ fun AlertsScreen(
                 onCheckedChange = { v -> onUpdateConfig { it.copy(enablePaceAlert = v) } },
                 testTag = "pace_alert_switch"
             )
-            if (config.enablePaceAlert && config.alertsEnabled) {
-                SegmentedPillBar(
-                    items = listOf(19, 20, 21, 22).map { it to DataFormatters.formatHour12(it) },
-                    selected = config.paceTargetHour,
-                    onSelect = { hr -> onUpdateConfig { it.copy(paceTargetHour = hr) } }
-                )
-                Spacer(modifier = Modifier.height(14.dp))
+            AnimatedVisibility(
+                visible = config.enablePaceAlert && config.alertsEnabled,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column {
+                    SegmentedPillBar(
+                        items = listOf(19, 20, 21, 22).map { it to DataFormatters.formatHour12(it) },
+                        selected = config.paceTargetHour,
+                        onSelect = { hr -> onUpdateConfig { it.copy(paceTargetHour = hr) } }
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
             }
             PrecisionHairline()
 
@@ -294,7 +301,6 @@ fun AlertsScreen(
             Spacer(modifier = Modifier.height(28.dp))
         }
 
-        // Section 3: Compact Footer Controls
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -373,21 +379,29 @@ private fun ThresholdPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg = when {
-        !enabled -> Color.Transparent
-        active -> SlateElevated
-        else -> Color.Transparent
-    }
-    val borderColor = when {
-        !enabled -> HairlineBorder.copy(alpha = 0.4f)
-        active -> ElectricCyan.copy(alpha = 0.55f)
-        else -> HairlineBorder
-    }
-    val textColor = when {
-        !enabled -> DimSlate
-        active -> SoftIce
-        else -> MutedSteel
-    }
+    val bg by animateColorAsState(
+        targetValue = if (enabled && active) SlateElevated else Color.Transparent,
+        animationSpec = tween(180),
+        label = "pill_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> HairlineBorder.copy(alpha = 0.4f)
+            active -> ElectricCyan.copy(alpha = 0.55f)
+            else -> HairlineBorder
+        },
+        animationSpec = tween(180),
+        label = "pill_border"
+    )
+    val textColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> DimSlate
+            active -> SoftIce
+            else -> MutedSteel
+        },
+        animationSpec = tween(180),
+        label = "pill_text"
+    )
     Box(
         modifier = modifier
             .height(36.dp)

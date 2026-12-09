@@ -5,6 +5,9 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,7 +34,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
@@ -42,12 +44,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -59,21 +61,21 @@ import com.example.data.model.BucketType
 import com.example.data.model.Carrier
 import com.example.data.model.RolloverMode
 import com.example.domain.DataFormatters
-import com.example.telemetry.RadioGeneration
-import com.example.ui.components.CarrierDotTag
+import com.example.ui.components.CarrierLogo
 import com.example.ui.components.CrispGhostButton
 import com.example.ui.components.CrispPrimaryButton
 import com.example.ui.components.FourGFiveGSplitBar
-import com.example.ui.components.LiveRadioBeacon
 import com.example.ui.components.PrecisionDialGauge
 import com.example.ui.components.PrecisionHairline
 import com.example.ui.components.QuotaLinearBar
+import com.example.ui.components.RadioStatusChip
 import com.example.ui.components.healthColor
 import com.example.ui.theme.DimSlate
+import com.example.ui.theme.DmSansFamily
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldNeon
 import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.InstrumentSansFamily
 import com.example.ui.theme.MutedSteel
 import com.example.ui.theme.SlateCard
 import com.example.ui.theme.SoftIce
@@ -111,6 +113,14 @@ fun DashboardScreen(
     }
 
     var detailsExpanded by rememberSaveable { mutableStateOf(false) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (detailsExpanded) 180f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "details_chevron"
+    )
 
     val radio = state.liveRadioState
     val radioPermissionsLauncher = rememberLauncherForActivityResult(
@@ -138,17 +148,11 @@ fun DashboardScreen(
         }
     }
 
-    val beaconColor = when {
-        snapshot.isFiveGUnlimitedActiveNow -> EmeraldNeon
-        radio.generation == RadioGeneration.FOUR_G_LTE || radio.generation == RadioGeneration.FIVE_G_NSA -> ElectricCyan
-        else -> MutedSteel
-    }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 104.dp)
     ) {
-        // 1. Minimalist Single-Line Header
+        // 1. Minimalist Swiss Header with Monochrome Carrier Monogram + Clean Radio Chip
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -157,15 +161,10 @@ fun DashboardScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(snapshot.carrier.accentColor)
-                    )
+                    CarrierLogo(carrier = snapshot.carrier, size = 28.dp)
                     Text(
                         text = "${snapshot.carrier.shortBadge} · ${DataFormatters.formatRupees(snapshot.plan.priceInr)}",
                         style = MaterialTheme.typography.titleMedium,
@@ -190,33 +189,21 @@ fun DashboardScreen(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable {
-                                if (radio.isLiveGuardRunning) onToggleLiveRadioGuard(false) else requestAndStartGuard()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                            .testTag("live_radio_status_pill")
-                    ) {
-                        LiveRadioBeacon(
-                            color = beaconColor,
-                            isPulsing = radio.isLiveGuardRunning || snapshot.isFiveGUnlimitedActiveNow
-                        )
-                        Text(
-                            text = snapshot.radioStatusLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (snapshot.isFiveGUnlimitedActiveNow) EmeraldNeon else SoftIce
-                        )
-                    }
+                    RadioStatusChip(
+                        label = snapshot.radioStatusLabel,
+                        isFiveG = snapshot.isFiveGUnlimitedActiveNow,
+                        isGuardActive = radio.isLiveGuardRunning,
+                        onClick = {
+                            if (radio.isLiveGuardRunning) onToggleLiveRadioGuard(false) else requestAndStartGuard()
+                        },
+                        modifier = Modifier.testTag("live_radio_status_pill")
+                    )
 
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onRefreshTelemetry)
                             .testTag("refresh_telemetry_button"),
@@ -233,7 +220,6 @@ fun DashboardScreen(
             }
         }
 
-        // Generous Negative Space
         item { Spacer(modifier = Modifier.height(32.dp)) }
 
         // 2. Frameless Hero Dial floating on #060709
@@ -246,10 +232,9 @@ fun DashboardScreen(
             )
         }
 
-        // Generous Negative Space
         item { Spacer(modifier = Modifier.height(32.dp)) }
 
-        // 3. Minimalist 4G / 5G Split Line (Two numbers + 4dp bar. Zero clutter.)
+        // 3. Pure Typographic 4G / 5G Split Line (Zero Dots)
         item {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -258,50 +243,42 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.Bottom
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(ElectricCyan)
-                        )
                         Text(
                             text = DataFormatters.formatDataMb(snapshot.fourGMeteredTodayMb),
-                            fontFamily = JetBrainsMonoFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
                             color = SoftIce
                         )
                         Text(
                             text = "4G",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MutedSteel
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ElectricCyan,
+                            modifier = Modifier.padding(bottom = 1.dp)
                         )
                     }
 
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = "5G",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MutedSteel
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EmeraldNeon.copy(alpha = 0.85f),
+                            modifier = Modifier.padding(bottom = 1.dp)
                         )
                         Text(
                             text = DataFormatters.formatDataMb(snapshot.fiveGUnmeteredTodayMb),
-                            fontFamily = JetBrainsMonoFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
                             color = EmeraldNeon
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(EmeraldNeon)
                         )
                     }
                 }
@@ -312,10 +289,38 @@ fun DashboardScreen(
                     fourGMeteredMb = snapshot.fourGMeteredTodayMb,
                     fiveGUnmeteredMb = snapshot.fiveGUnmeteredTodayMb
                 )
+
+                if (snapshot.hasUncalibratedPreInstallToday) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenCalibrate)
+                            .padding(vertical = 4.dp)
+                            .testTag("preinstall_calibrate_prompt"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Pre-install ${DataFormatters.formatCompactDataMb(snapshot.todayTotalMobileMb)} today assumed 5G",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DimSlate,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Set 4G",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ElectricCyan
+                        )
+                    }
+                }
             }
         }
 
-        // Generous Negative Space
         item { Spacer(modifier = Modifier.height(32.dp)) }
 
         // 4. Single Expandable Details Row + Compact "+ Top-Up" Pill
@@ -347,23 +352,23 @@ fun DashboardScreen(
                         if (snapshot.totalReserveRemainingMb > 1.0) {
                             Text(
                                 text = "+${DataFormatters.formatCompactDataMb(snapshot.totalReserveRemainingMb)}",
-                                fontFamily = JetBrainsMonoFamily,
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
                                 color = SolarAmber
                             )
                         } else {
                             Text(
                                 text = "Day ${snapshot.cycleDayIndex}/${snapshot.plan.validityDays}",
-                                fontFamily = JetBrainsMonoFamily,
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MutedSteel
                             )
                         }
                         Icon(
-                            imageVector = if (detailsExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                            imageVector = Icons.Filled.KeyboardArrowDown,
                             contentDescription = if (detailsExpanded) "Collapse details" else "Expand details",
                             tint = MutedSteel,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier
+                                .size(18.dp)
+                                .rotate(chevronRotation)
                         )
                     }
 
@@ -386,7 +391,9 @@ fun DashboardScreen(
                         )
                         Text(
                             text = "Top-Up",
-                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = DmSansFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.5.sp,
                             color = SoftIce
                         )
                     }
@@ -395,12 +402,22 @@ fun DashboardScreen(
             }
         }
 
-        // 5. Progressive Disclosure Panel (Expands cleanly on tap)
+        // 5. Progressive Disclosure Panel
         item {
             AnimatedVisibility(
                 visible = detailsExpanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(),
+                exit = shrinkVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                ) + fadeOut()
             ) {
                 Column(
                     modifier = Modifier
@@ -408,7 +425,6 @@ fun DashboardScreen(
                         .padding(top = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
-                    // Quota Stack Rows (Frameless hairline list)
                     MinimalStackRow(
                         label = "Base ${snapshot.cadence.displayName}",
                         rightPrimary = DataFormatters.formatDataMb(snapshot.baseRemainingMb),
@@ -457,7 +473,6 @@ fun DashboardScreen(
 
                     PrecisionHairline()
 
-                    // Single-line Live 4G/5G Split Guard toggle
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -477,7 +492,6 @@ fun DashboardScreen(
                         )
                     }
 
-                    // Single-line Manual 5G Override toggle
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -495,7 +509,6 @@ fun DashboardScreen(
                         )
                     }
 
-                    // Compact Actions Row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -569,7 +582,7 @@ private fun MinimalStackRow(
                 if (rightSecondary.isNotEmpty()) {
                     Text(
                         text = rightSecondary,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.bodySmall,
                         color = DimSlate
                     )
                 }
@@ -599,7 +612,7 @@ private fun OnboardingEmptyDashboard(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "4G cap & 5G NR split",
+                text = "4G cap and 5G NR telemetry",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MutedSteel
             )
@@ -644,39 +657,40 @@ private fun OnboardingEmptyDashboard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onQuickActivatePreset(preset) }
-                            .padding(vertical = 16.dp)
+                            .padding(vertical = 15.dp)
                             .testTag("quick_start_${preset.priceInr}"),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                CarrierDotTag(carrier = carrier)
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CarrierLogo(carrier = carrier, size = 30.dp)
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = preset.name,
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    style = MaterialTheme.typography.titleMedium,
                                     color = SoftIce,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "${DataFormatters.formatCompactDataMb(preset.quotaMb)}/d · ${preset.validityDays}d" +
+                                        if (preset.supports5gUnlimited) " · 5G" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MutedSteel
+                                )
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = "${DataFormatters.formatCompactDataMb(preset.quotaMb)}/d · ${preset.validityDays}d" +
-                                    if (preset.supports5gUnlimited) " · 5G" else "",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MutedSteel
-                            )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = DataFormatters.formatRupees(preset.priceInr),
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontFamily = InstrumentSansFamily,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = SoftIce
                         )
                     }

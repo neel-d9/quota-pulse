@@ -51,7 +51,8 @@ class QuotaRepository(private val dao: QuotaDao) {
         plan: UserPlanEntity,
         initialBonusMb: Double = 0.0,
         bonusTitle: String = "Plan Bonus Data",
-        initialUsedTodayMb: Double? = null
+        initialUsedTodayMb: Double? = null,
+        currentOsTodayMobileMb: Double = 0.0
     ): Long {
         dao.deactivatePlansForSim(plan.simSlot)
         val newPlanId = dao.insertPlan(plan.copy(isActive = true))
@@ -72,15 +73,33 @@ class QuotaRepository(private val dao: QuotaDao) {
             )
         }
 
-        if (initialUsedTodayMb != null && initialUsedTodayMb >= 0.0) {
+        // Anchor today's pre-install cellular traffic so it is never falsely dumped into the 4G cap.
+        // If user entered their carrier app's 4G counter, use it; otherwise assume 0 MB 4G pre-install
+        // for 5G-unlimited plans and compute 5G = Total today - 4G today.
+        val safeOsTodayMb = currentOsTodayMobileMb.coerceAtLeast(0.0)
+        if (initialUsedTodayMb != null || safeOsTodayMb > 0.0) {
             val todayKey = todayDateKey()
+            val fourGMb = when {
+                initialUsedTodayMb != null -> initialUsedTodayMb.coerceAtLeast(0.0)
+                plan.supports5gUnlimited -> 0.0
+                else -> safeOsTodayMb
+            }
+            val totalTodayMb = maxOf(safeOsTodayMb, fourGMb)
+            val fiveGMb = if (plan.supports5gUnlimited) {
+                (totalTodayMb - fourGMb).coerceAtLeast(0.0)
+            } else {
+                0.0
+            }
             dao.upsertLedger(
                 UsageLedgerEntity(
                     planId = newPlanId,
                     dateKey = todayKey,
-                    fourGMeteredMb = initialUsedTodayMb,
-                    calibrationUsedOverrideMb = initialUsedTodayMb,
-                    calibrationMeasuredAtTimeMb = 0.0,
+                    measuredMobileMb = totalTodayMb,
+                    fourGMeteredMb = fourGMb,
+                    fiveGUnmeteredMb = fiveGMb,
+                    calibrationUsedOverrideMb = initialUsedTodayMb?.coerceAtLeast(0.0),
+                    calibrationMeasuredAtTimeMb = if (initialUsedTodayMb != null) totalTodayMb else 0.0,
+                    isBackfilled = initialUsedTodayMb == null && safeOsTodayMb > 0.0 && plan.supports5gUnlimited,
                     updatedAtEpochMs = System.currentTimeMillis()
                 )
             )
@@ -126,12 +145,13 @@ class QuotaRepository(private val dao: QuotaDao) {
             if (existing != null && !existing.isBackfilled) return@forEach
             if (existing != null && existing.measuredMobileMb >= totalMb - 0.5) return@forEach
 
+            // Store past cycle days in the unified total cellular bucket only (never dump into 4G cap)
             dao.upsertLedger(
                 UsageLedgerEntity(
                     planId = plan.id,
                     dateKey = dateKey,
                     measuredMobileMb = totalMb,
-                    fourGMeteredMb = totalMb,
+                    fourGMeteredMb = 0.0,
                     fiveGUnmeteredMb = 0.0,
                     unmeteredWindowMb = 0.0,
                     manualDeltaMb = 0.0,
@@ -169,32 +189,6 @@ class QuotaRepository(private val dao: QuotaDao) {
             updateRolloverPool(plan, estimatedWeekdayRolloverMb)
         }
         return importedCount
-    }
-
-    /**
-     * Allows flipping a pre-install backfilled day between 4G Metered and 5G Unlimited
-     * (since Android's historical OS buckets combine cellular bytes without a 4G/5G tag).
-     */
-    suspend fun toggleBackfilledDayAsFiveG(planId: Long, dateKey: String): Boolean {
-        val existing = dao.getLedgerEntry(planId, dateKey) ?: return false
-        if (!existing.isBackfilled) return false
-        val total = maxOf(existing.measuredMobileMb, existing.fourGMeteredMb + existing.fiveGUnmeteredMb)
-        val markAs5g = existing.fourGMeteredMb > existing.fiveGUnmeteredMb
-        val updated = if (markAs5g) {
-            existing.copy(
-                fourGMeteredMb = 0.0,
-                fiveGUnmeteredMb = total,
-                updatedAtEpochMs = System.currentTimeMillis()
-            )
-        } else {
-            existing.copy(
-                fourGMeteredMb = total,
-                fiveGUnmeteredMb = 0.0,
-                updatedAtEpochMs = System.currentTimeMillis()
-            )
-        }
-        dao.upsertLedger(updated)
-        return markAs5g
     }
 
     suspend fun addAddonBucket(
@@ -257,18 +251,48 @@ class QuotaRepository(private val dao: QuotaDao) {
         targetRemainingMb: Double,
         dailyOrCycleQuotaMb: Double,
         currentMeasuredMobileMb: Double,
+        supports5gUnlimited: Boolean = true,
         dateKey: String = todayDateKey()
     ) {
         val usedOverride = (dailyOrCycleQuotaMb - targetRemainingMb).coerceAtLeast(0.0)
+        calibrateFourGUsedToday(
+            planId = planId,
+            fourGUsedMb = usedOverride,
+            currentMeasuredMobileMb = currentMeasuredMobileMb,
+            supports5gUnlimited = supports5gUnlimited,
+            dateKey = dateKey
+        )
+    }
+
+    /**
+     * Sets exact 4G metered usage from the user's carrier app (MyJio / Airtel Thanks / Vi)
+     * and derives today's 5G Unlimited usage cleanly as (Total Cellular Today - 4G Today).
+     */
+    suspend fun calibrateFourGUsedToday(
+        planId: Long,
+        fourGUsedMb: Double,
+        currentMeasuredMobileMb: Double,
+        supports5gUnlimited: Boolean = true,
+        dateKey: String = todayDateKey()
+    ) {
+        val safeFourG = fourGUsedMb.coerceAtLeast(0.0)
         val existing = dao.getLedgerEntry(planId, dateKey)
             ?: UsageLedgerEntity(planId = planId, dateKey = dateKey)
+        val totalToday = maxOf(currentMeasuredMobileMb, existing.measuredMobileMb, safeFourG)
+        val derivedFiveG = if (supports5gUnlimited) {
+            (totalToday - safeFourG - existing.unmeteredWindowMb).coerceAtLeast(0.0)
+        } else {
+            0.0
+        }
         dao.upsertLedger(
             existing.copy(
-                measuredMobileMb = currentMeasuredMobileMb.coerceAtLeast(existing.measuredMobileMb),
-                fourGMeteredMb = usedOverride,
+                measuredMobileMb = totalToday,
+                fourGMeteredMb = safeFourG,
+                fiveGUnmeteredMb = derivedFiveG,
                 manualDeltaMb = 0.0,
-                calibrationUsedOverrideMb = usedOverride,
-                calibrationMeasuredAtTimeMb = currentMeasuredMobileMb.coerceAtLeast(existing.measuredMobileMb),
+                calibrationUsedOverrideMb = safeFourG,
+                calibrationMeasuredAtTimeMb = totalToday,
+                isBackfilled = false,
                 updatedAtEpochMs = System.currentTimeMillis()
             )
         )

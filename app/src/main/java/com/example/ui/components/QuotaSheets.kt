@@ -258,17 +258,31 @@ fun CalibrateBalanceSheet(
     snapshot: QuotaSnapshot,
     onDismiss: () -> Unit,
     onCalibrateRemainingMb: (Double) -> Unit,
+    onCalibrateFourGUsedMb: (Double) -> Unit,
     onLogManualDeltaMb: (Double, Boolean) -> Unit,
     onUpdateRolloverMb: (Double) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var remainingGbText by remember {
-        mutableStateOf(String.format("%.2f", snapshot.baseRemainingMb / 1024.0))
+    var enterModeUsed by remember { mutableStateOf(true) }
+    var fourGInputGbText by remember {
+        mutableStateOf(String.format("%.2f", snapshot.fourGMeteredTodayMb / 1024.0))
     }
     var rolloverGbText by remember {
         mutableStateOf(String.format("%.2f", snapshot.rolloverTotalMb / 1024.0))
     }
     var logAsFiveG by remember { mutableStateOf(false) }
+
+    val parsedInputMb = (fourGInputGbText.toDoubleOrNull() ?: 0.0) * 1024.0
+    val previewFourGUsedMb = if (enterModeUsed) {
+        parsedInputMb.coerceAtLeast(0.0)
+    } else {
+        (snapshot.baseQuotaMb - parsedInputMb).coerceAtLeast(0.0)
+    }
+    val previewFiveGMb = if (snapshot.plan.supports5gUnlimited) {
+        (maxOf(snapshot.todayTotalMobileMb, previewFourGUsedMb) - previewFourGUsedMb).coerceAtLeast(0.0)
+    } else {
+        0.0
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -282,9 +296,22 @@ fun CalibrateBalanceSheet(
                 .padding(horizontal = 24.dp)
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Calibrate", style = MaterialTheme.typography.headlineMedium, color = SoftIce)
+            Text("Sync 4G Counter", style = MaterialTheme.typography.headlineMedium, color = SoftIce)
+
+            SegmentedPillBar(
+                items = listOf(true to "4G Used Today", false to "4G Left Today"),
+                selected = enterModeUsed,
+                onSelect = { isUsed ->
+                    enterModeUsed = isUsed
+                    fourGInputGbText = if (isUsed) {
+                        String.format("%.2f", snapshot.fourGMeteredTodayMb / 1024.0)
+                    } else {
+                        String.format("%.2f", snapshot.baseRemainingMb / 1024.0)
+                    }
+                }
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -292,9 +319,9 @@ fun CalibrateBalanceSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedTextField(
-                    value = remainingGbText,
-                    onValueChange = { remainingGbText = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                    label = { Text("4G Remaining (GB)") },
+                    value = fourGInputGbText,
+                    onValueChange = { fourGInputGbText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text(if (enterModeUsed) "4G Used (GB)" else "4G Remaining (GB)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
@@ -305,11 +332,23 @@ fun CalibrateBalanceSheet(
                 CrispPrimaryButton(
                     text = "Sync",
                     onClick = {
-                        val gb = remainingGbText.toDoubleOrNull() ?: 0.0
-                        onCalibrateRemainingMb(gb * 1024.0)
+                        val gb = fourGInputGbText.toDoubleOrNull() ?: 0.0
+                        if (enterModeUsed) {
+                            onCalibrateFourGUsedMb(gb * 1024.0)
+                        } else {
+                            onCalibrateRemainingMb(gb * 1024.0)
+                        }
                         onDismiss()
                     },
                     modifier = Modifier.testTag("apply_calibration_button")
+                )
+            }
+
+            if (snapshot.plan.supports5gUnlimited && snapshot.todayTotalMobileMb > 0.5) {
+                Text(
+                    text = "Today total ${DataFormatters.formatDataMb(maxOf(snapshot.todayTotalMobileMb, previewFourGUsedMb))} · 5G auto-set to ${DataFormatters.formatDataMb(previewFiveGMb)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MutedSteel
                 )
             }
 
@@ -724,7 +763,17 @@ fun ActivatePresetSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CarrierDotTag(carrier = carrier)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CarrierLogo(carrier = carrier, size = 30.dp)
+                    Text(
+                        text = carrier.shortBadge,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = SoftIce
+                    )
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -754,7 +803,7 @@ fun ActivatePresetSheet(
                 Text(
                     text = "${DataFormatters.formatCompactDataMb(preset.quotaMb)} · ${preset.validityDays}d" +
                         if (preset.supports5gUnlimited) " · 5G" else "",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MutedSteel
                 )
             }
@@ -779,6 +828,7 @@ fun ActivatePresetSheet(
                     value = alreadyUsedTodayGbText,
                     onValueChange = { alreadyUsedTodayGbText = it.filter { ch -> ch.isDigit() || ch == '.' } },
                     label = { Text("4G Used Today (GB)") },
+                    placeholder = { Text("0 (optional)", color = DimSlate) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
