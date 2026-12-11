@@ -89,14 +89,10 @@ Requirements: **JDK 21**, **Android SDK** (`compileSdk 36.1`, `minSdk 24`).
 
 ### Releases (GitHub Actions)
 
-`.github/workflows/release-apk.yml` runs unit tests, builds an installable APK with a `SHA256SUMS.txt` file, and publishes a GitHub Release.
+`.github/workflows/release-apk.yml` runs automatically on every push to `main`: it runs the unit tests, increments the patch version from the latest `vX.Y.Z` tag to `vX.Y.(Z+1)` (starting at `v1.0.0`), injects the matching Android `versionCode` and `versionName`, builds the APK with `SHA256SUMS.txt`, and publishes a GitHub Release.
 
-- **Tag push**:
-  ```bash
-  git tag v1.0.0
-  git push origin v1.0.0
-  ```
-- **Manual dispatch**: Run **Actions → Release Android APK → Run workflow** and provide a tag name.
+- **Automatic patch release**: Push or commit to `main` (queues cleanly without duplicate runs).
+- **Manual minor/major bump**: Push a tag such as `v1.1.0` or `v2.0.0`, or run **Actions → Release Android APK → Run workflow** with an override tag; subsequent commits to `main` will continue incrementing from that new version.
 
 By default, the workflow builds a debug-signed APK so releases work with no extra setup. To build a release-signed APK, configure these repository secrets under **Settings → Secrets and variables → Actions**:
 
